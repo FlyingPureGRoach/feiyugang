@@ -58,25 +58,37 @@
 
 ## 安装
 
-这些包**还没发到 npm**，目前从源码挂进 DSH profile。
+### 只要完成门禁（大多数人要的就是这一个）
+
+`dsh-turn-gate` 零运行时依赖，不装别的东西也能单独跑：
 
 ```bash
-git clone https://github.com/FlyingPureGRoach/feiyugang.git
+git clone --depth 1 https://github.com/FlyingPureGRoach/feiyugang.git
 ```
 
-然后编辑 DSH profile 的 `package.json`（通常在 `~/.dsh/profiles/<profile 名>/package.json`），
-把要装的包加成 `link:` 依赖：
+编辑 DSH profile 的 `package.json`（通常在 `~/.dsh/profiles/<profile 名>/package.json`），加一行：
 
 ```json
 {
   "dependencies": {
-    "dsh-turn-gate": "link:/绝对路径/feiyugang/packages/dsh-turn-gate"
+    "dsh-turn-gate": "link:/你的绝对路径/feiyugang/packages/dsh-turn-gate"
   }
 }
 ```
 
-在 profile 目录执行 `pnpm install`，重启 DSH。插件靠包内的 `cordis.patch.yml` 自动挂载，
-配置项也在那个文件里改。
+在 profile 目录执行 `pnpm install`，重启 DSH。插件靠包内的 `cordis.patch.yml` 自动挂载，配置项也在那个文件里改。
+
+另外四个包就摆在仓库里没被引用，**等于没装**。
+
+想顺带把工具档位也收窄（按会话把工具砍成 code / doc / all 三档），再加一行：
+
+```json
+"dsh-tool-scope": "link:/你的绝对路径/feiyugang/packages/dsh-tool-scope"
+```
+
+### 五个全装
+
+仓库根是 npm workspaces，整包装也只要一次 `pnpm install`。把要的包逐个加成 `link:` 依赖即可 —— 五个都是这个形式，没有互相依赖。装完重启 DSH。
 
 > 装完如果 DSH 起不来，检查 profile 的 `node_modules/@deepseek-ai/` 下是不是只留了
 > `cosmokit` 和 `schemastery` —— 多出来的宿主包副本会被误解析，导致崩溃。
