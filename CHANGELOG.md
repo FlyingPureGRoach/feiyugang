@@ -1,0 +1,45 @@
+# 更新日志
+
+本仓库的发版记录。每个包的详细改动在各包自己的 `CHANGELOG.md` 里。
+
+## v1.5.1 — 2026-12-04
+
+**turn-gate 1.5.1：收窄文档归属核验的管辖范围**
+
+1.5.0 上线当天就发现误报 —— 重启后拿新规则扫工作区真实的 47 个 markdown，7 处被误判成「内容放错位置」：
+
+| 文件 | 误报数 | 内容 |
+|---|---|---|
+| `TOOLS.md` | 4 | 操作手册里的 shell 代码块被判成「操作细节该挪去知识树」 |
+| `V1.1.0.md` | 1 | 同上 |
+| `knowledge-trees/index.md` | 2 | 索引条目里的日期被判成「在交接里攒流水」 |
+
+修法：把两条规则的管辖范围都收窄到 `AGENT.md` 与 `交接.md` 两份。复扫 0 命中，252 条测试仍全过。
+
+**为什么 252 条测试全绿还漏了**：那些测试用的都是合成样本，从没扫过真实文件。这条教训写进了 README —— 合成样本全绿不代表真文件不误报。
+
+**配套**
+
+- 新增 `tools/check-test-manifest.mjs`：拿 `tests/` 里实际有几个测试文件，比 `package.json` 的 `scripts.test` 点了几个。漏一个就是假绿灯 —— `pnpm test` 照样绿，那几条根本没跑。
+- `tools/scrub-paths.mjs` 支持 `--root`，能扫任意工作区，判定逻辑仍只从本仓库取一份。
+
+## v1.5.0 — 2026-12-04
+
+**turn-gate 1.5.0：加第四道闸 —— 文档归属核验**
+
+前三道闸管的是「有没有验证」，这道管「内容写没写对地方」：一条事实写错文件就报，比如把历史流水写进 `交接.md`、把操作细节写进 `AGENT.md`。
+
+新增三个模块：
+
+- `lib/doc-placement.js` —— 纯函数判定，`checkPlacement(filePath, content, rules)`。规则两条：R1 管「攒流水」，R2 管「操作细节 / 命令块」。豁免 `工作区变动记录.md`、`specs/**`、`_archive_*`、`feiyugang/**`。
+- `lib/doc-placement-config.js` —— 规则可外置到 `~/.dsh/doc-placement.json`，`mode` 支持 `off` / `warn` / `block`（默认 block）。配置读坏了会退回默认并留告警，**不允许悄悄变成什么都不查**。
+- `lib/doc-placement-hook.js` —— 回合末接线，同一轮最多打回一次，文案给准确去处。
+
+测试 215 → 252。
+
+## v0.1.0 — 2026-12-04
+
+首次开源。五个包 + 脱敏 + 顶层 README / LICENSE / `.gitignore` / `.gitattributes`。
+
+- `dsh-turn-gate` 1.4.14、`dsh-tool-scope` 1.0.3、`dsh-bookkeeping` 1.0.3、`dsh-light-tool` 1.0.5、`dsh-agent-md` 1.0.0。
+- 脱敏：本机路径、用户名、临时日志全部换成中性占位（21 个文件 75 处），并配了 `tools/scrub-paths.mjs` 自查工具。

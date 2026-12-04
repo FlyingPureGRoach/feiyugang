@@ -1,6 +1,6 @@
 {
   "name": "feiyugang",
-  "version": "0.0.0",
+  "version": "1.5.1",
   "private": true,
   "description": "飞鱼港 — 给 DeepSeek Harness 装一道闸：模型说完成了，先拿证据来过关。治长任务漂移与摸鱼划水。",
   "license": "MIT",
