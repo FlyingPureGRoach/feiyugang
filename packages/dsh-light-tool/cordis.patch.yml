@@ -1,0 +1,32 @@
+# DLT (DeepSeek Light Tool) — profile bundle patch.
+#
+# 这个文件由 package.json 的 `dsh.bundle.patch` 指向，安装时并入当前 profile 的
+# bundle 层（`dsh plugin --profile web add dsh-light-tool`）。loader entry 的
+# `name` 必须等于 npm 包名，否则 DSH 解析不到入口。
+#
+# 下面的 config 只提供**首次运行**的默认值：一旦在
+# 「设置 → DLT 管理器」里动过开关，就以 <DSH_HOME>/dlt/switch.json 为准，
+# 这里的值不会覆盖用户在 UI 上的选择。所有键在 Config schema 里都有默认值，
+# 因此这一节整体可以删掉而仍然可用。
+- insert:
+    - id: dlt
+      name: 'dsh-light-tool'
+      config:
+        # 本地精简版：只留「每轮成本 + 环境表 + 执行与编译」三块。
+        # 关掉了：账户余额（反复刷 get_user_summary）、文档工具、右栏预览、草图按钮。
+        # 注意：这里只是**首次默认值**；一旦在「设置 → DLT 管理器」动过开关，
+        # 就以 <DSH_HOME>/dlt/switch.json 为准，这里不再覆盖。
+        enabled: true
+        cost: true
+        balance: false
+        documents: false
+        preview: false
+        environment: true
+        run: true
+        draft: false
+        # 文档引擎使用的 Python 环境名（见 README 的环境表）。
+        pythonEnv: python312
+        # dlt_build 不传 target 时使用的解决方案；留空则必须显式传 target。
+        defaultSolution: ''
+        defaultConfiguration: Debug
+        defaultPlatform: x64

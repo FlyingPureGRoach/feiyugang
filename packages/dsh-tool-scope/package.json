@@ -1,0 +1,56 @@
+{
+  "name": "dsh-tool-scope",
+  "version": "1.0.3",
+  "type": "module",
+  "description": "按会话工作目录收窄模型可见的工具范围 —— ctx.tools.restrict() 的配置化包装",
+  "keywords": [
+    "deepseek",
+    "deepseek-harness",
+    "dsh",
+    "dsh-plugin",
+    "tools",
+    "restrict",
+    "scope"
+  ],
+  "main": "lib/index.js",
+  "exports": {
+    ".": "./lib/index.js",
+    "./cordis.patch.yml": "./cordis.patch.yml",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "lib",
+    "cordis.patch.yml",
+    "README.md",
+    "CHANGELOG.md"
+  ],
+  "scripts": {
+    "test": "node --test --test-isolation=none \"tests/*.test.mjs\""
+  },
+  "peerDependencies": {
+    "@deepseek-ai/cordis": "^4.0.1"
+  },
+  "peerDependenciesMeta": {
+    "@deepseek-ai/cordis": {
+      "optional": true
+    }
+  },
+  "engines": {
+    "node": "^22.19.0 || >=24.0.0"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/FlyingPureGRoach/feiyugang.git",
+    "directory": "packages/dsh-tool-scope"
+  },
+  "bugs": {
+    "url": "https://github.com/FlyingPureGRoach/feiyugang/issues"
+  },
+  "homepage": "https://github.com/FlyingPureGRoach/feiyugang/tree/main/packages/dsh-tool-scope#readme",
+  "license": "MIT"
+}

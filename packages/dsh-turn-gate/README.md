@@ -1,0 +1,271 @@
+# dsh-turn-gate
+
+一句话：**模型嘴上说「完成了」，但这回合一条命令都没跑 —— 把这个回合打回去，让它补验证。**
+
+## 它治什么病
+
+模型有时候会说「已修复」「搞定了」，而这一回合里它只读了几个文件、改了代码，
+并没有真跑一遍测试或构建。轮次就这么关了，主人得过一会儿自己发现是空话。
+
+本插件在轮次真正关闭前拦一道：查这个回合**最后一条可见输出的收尾那段**，如果像在宣称完成，
+而整回合没调过任何命令类工具，就用 `agent.steer()` 塞一条短提示进它下一步的收件箱。
+轮次因此不关，模型得再走一步 —— 要么补上验证命令并把输出贴出来，要么改口说清哪部分没验。
+
+## 判定：三道闸
+
+1. **它在宣称完成吗**（`looksLikeClaim`）—— 命中「完成 / 搞定 / 好了 / 修好 / 弄好 / 做好 /
+   改完 / 收工 / 通过 / 跑通」。句子里带疑问（`?` `吗` `要不要` `是否`）、否定
+   （`没完成` `还没` `没通过` `跑不通`）、将来或条件（`之前` `后再` `再说` `接下来` `如果`），
+   整句都不算宣称。**先排后判**：不然「没完成」里那个「完成」就会误命中。
+   **只看最后一段**（1.0.1 起的判法）：按空行切段，只判收尾那段，段内再按句判。
+   完成声明几乎总在收尾，中间段是在讲过程 —— 原来的整篇逐句会在「中间某句恰好带了个
+   命中词」时冤枉人（2026-12-01 审计的 turn 71 就是这么拦错的）。
+2. **这回合真验过吗**（`isVerificationCall`）—— 只看命令类工具：默认 `pwsh`、`dlt_run`、
+   `dlt_build`。`read` / `glob` / `grep` / `write` / `edit` 一律不算。跑了但报错的命令也不算。
+3. **同一个 turn 打回过没有** —— 打回过就放过。这一条是防死循环的硬要求：`steer` 之后
+   轮次号**不变**，没有这个标记，模型每说一次「完成了」就会被无限次打回。
+
+三道闸都过才动手。任何一步抛错都吞掉 —— 插件的错绝不该掀掉会话的轮次收尾。
+
+## 配置项
+
+写在 `cordis.patch.yml` 的 `config:` 下，或者 profile 里挂载时给的配置块。
+
+| 键 | 类型 | 默认 | 说明 |
+|---|---|---|---|
+| `enabled` | boolean | `true` | 关掉就彻底不装监听器，零开销。 |
+| `dryRun` | boolean | **`true`** | 只记日志、不 `steer`。要真拦必须显式写 `false`。 |
+| `verificationTools` | string[] | `['pwsh','dlt_run','dlt_build']` | 算「真验证」的工具名清单，可加自家命令。 |
+| `nudgeText` | string | 见 `lib/judge.js` 的 `DEFAULT_CONFIG` | 打回时说的那句话（后面会自动补上轮次和这回合调过的工具）。 |
+| `recordEvidence` | boolean | `true` | **每一轮**结束都往 `evidencePath` 追加一行 JSON，不管它这轮有没有说「完成」、有没有改文件。关掉就只判定不留痕。 |
+| `evidencePath` | string | `<DSH_HOME>/turn-gate.jsonl` | 证据文件路径，一行一条 JSON（带 `session`，多个会话共用一个文件也能分开统计）。`<DSH_HOME>` 指 `$DSH_HOME`，没设就是 `%USERPROFILE%\.dsh`。写盘失败只 warn，不让轮次收尾崩。 |
+| `ledger` | boolean | `true` | 读到项目维护日志就每轮把「目标 / 规矩 / 最近几条」注入收件箱。关掉就完全不读不注入。 |
+| `ledgerFile` | string | `ledger.json` | 维护日志的文件名。从会话目录一路往上找，最近的一层优先（子项目可以有自己的一份）。**这个文件不会自动创建 —— 要先把 `ledger.json` 写在项目根目录，本会话才会读到。** |
+| `debugPath` | string | `<DSH_HOME>/turn-gate-debug.log` | 自诊断日志（纯文本，超过 256 KB 就不再追加）。**宿主日志在 GUI 里翻不到，出问题就看这个文件。** 留空 = 只走 `ctx.logger`。 |
+
+九个键都在 `lib/judge.js` 的 `DEFAULT_CONFIG` 里有默认值，`normalizeConfig()` 会把空串、空数组、非布尔一律退回默认。本仓库的 `cordis.patch.yml` 只显式写了 `enabled: true` / `recordEvidence: true`，`dryRun` 走包内默认（`true`，只记日志不拦）；要真拦，把它改成 `false`。
+
+## 项目维护日志（`ledger.json`）
+
+项目根目录放一份 `ledger.json`，插件就每轮把它的简报注入进来 —— 治「做久了忘了当初要干嘛」。
+
+```json
+{
+  "version": 2,
+  "project": "my-project",
+  "objective": "把甲改好",
+  "constraints": ["不许换依赖"],
+  "log": [
+    { "at": "2026-12-02T10:00:00Z", "kind": "change", "what": "改了丙", "files": ["a.md"] }
+  ]
+}
+```
+
+- **只记发生过什么，不记「现在该干什么」。** 往前排是任务树的事，两边都记同一件事必然分叉。
+- `objective` / `constraints` 只有人能改；`log` 由插件在每轮收尾时追加（一轮一条，改几个文件都算一条）。
+- 一条最多留 200 条，老的滚出去；简报只给最近 5 条 + 最近 5 条否决。
+- 1.x 的老账本（带 `current` / `pending` / `done` / `evidence` 的）读到会自动摊平成日志，不用手改。
+
+## 证据认版本 —— 验过的是哪一版
+
+只记「跑过命令」不够。改完验一次、下一轮再随口聊两句，同一个产物就回落成 UNVERIFIED ——
+一天翻三次，门禁就形同虚设。1.4.0 起每条证据行带 `artifacts`：
+
+```json
+{ "at": "...", "turn": 5, "status": "PASS", "carriedFrom": 3,
+  "artifacts": [{ "path": "lib/judge.js", "sha256": "9c1f..." }] }
+```
+
+- **真验过那一轮**：把这一轮改过的文件算 sha256，连同 PASS 一起存进会话内的指纹池。
+- **只聊没验的那一轮**：如果池里那些文件现在一个字都没变、这一轮改的文件也都在池里，
+  就沿用上一轮的 PASS，证据行标 `carriedFrom: <来源轮次>`。来源轮次不往后推 ——
+  沿用三次还是记第一次验的那个 turn。
+- **内容真变了又没重验**：降级 UNVERIFIED，并在**下一轮开头**注入一条
+  `[证据过期] 第 N 轮动过 a.js，但那一轮没有通过验证……要声明完成，先对当前内容重跑验证。`
+  模型不用猜该不该重跑。
+
+指纹池只活在会话内存里，重启清空 —— 不跨会话继承，免得拿别人的验证替自己背书。
+同一回合里同一条命令（工具名 + 参数都一样）跑几遍只占一条，次数记 `count`，结果取最后一次；
+先成后败会把 `verified` 撤掉。
+
+## 提醒是怎么进上下文的 —— 不走 inject
+
+账本简报、证据过期、上轮未结算这三类提醒，**不再调 `agent.inject()`**。
+
+原因很实在：`session/event` 是在宿主发布 session append 的同步流程里回调进来的，
+这时候再 `inject()` 会被拒（`session append cannot reenter while another append is being published`），
+推一个宏任务再试也只会落在本轮 claim 之后 —— 宿主的 `agent.ts` 里 preStep 和 claim
+是同步先跑的，提醒于是挤进 `next-step`，本轮白多跑一步。
+
+现在改成在 `agent/pre-step` 里并进本步的 admitted messages：先 `await next()`
+（waterfall 规矩，必须调、只调一次），拿到 `{ kind: 'enter', messages }` 之后
+把排队的提醒拼在 `messages` 前面返回。这样提醒一定先于领用到场，也不会重复投。
+
+## 上轮没结算 —— 失效不静默
+
+会话被杀、DSH 重启、轮次中途断掉，门禁会静默失效：你在日志里只看到「没判」，分不清是
+「没话说」还是「插件没在跑」。
+
+插件每轮开头在 `evidence.jsonl` 旁边落一个 `inflight/<会话>.json`，正常收尾就删。下次起会话时
+标记还在 → 说明上一轮没走完：日志写一行「上一轮没结算」，并往收件箱注入 `[上轮未结算]`；
+这一轮收尾的证据行标 `resumedFromRestart: true`。
+
+不读会话事件流（`session.v4.jsonl.zstd` 要解 zstd），所以判断依据只有这个标记文件：
+**同一会话里上一轮没结算**能报出来，「换个会话接着干」报不出来（那是任务树该管的）。
+
+## 副作用 —— 默认干跑就是为这个
+
+判定是**词表启发式，不是理解**。它会误杀，典型两种：
+
+- 模型老老实实汇报「改完了，只是文档改动，不需要跑命令」—— 被判为缺验证；
+- 中文里「通过」「好了」出现在非完成的语境，词表没兜住。
+
+误杀的代价：模型白跑一步，上下文多一段噪声；严重点是它开始应付式地跑一条
+无意义的命令来应付检查。所以 **`dryRun` 默认 `true`**：先在日志里看它想拦哪些回合，
+觉得准了再改 `false`。这不是保守，是这套判定本来就不配默认动真格。
+
+**反过来也会漏判，这个代价是选的。** 只看收尾段之后，如果收尾那段是寒暄
+（「还有什么要我做的吗」）而完成声明在前一段，这一轮就漏掉了。宁可漏判，不可误杀 ——
+`tests\judge.test.mjs` 里留了用例把这个代价钉死（「已知漏判 —— 完成声明在前一段、
+收尾只是寒暄」），改判法时会红灯。
+
+## 怎么观察效果（dryRun 阶段）
+
+干跑模式下命中会打一行 `info`：
+
+```
+[turn-gate] dryRun：这个回合本该被拦下 {"turn":3,"claim":true,"verified":false,"alreadyNudged":false,"tools":["read","grep"],"tail":"改完了，3 个文件都动过"}
+```
+
+`tail` 是它据以判断的那句原文，最要紧 —— 拿它当误判的证据。
+真打回时同一行换成 `[turn-gate] 已打回一次，等模型补验证`。
+
+日志走 `ctx.logger.info`（插件启动时还会打一行 `dryRun 模式：…` 告诉你当前是干跑）。
+`ctx.logger` 落到宿主的哪个日志文件，见下面「未确认」第 2 条。
+
+## 装 / 关
+
+插件形态是**纯 host 插件**（`dsh.bundle.patch`，没有 `dsh.client`），包骨架照
+`dsh_plugins/dsh-agent-md`。挂载到 profile 后重启 DSH 生效。
+
+关掉的三档，从轻到重：
+
+1. **只是暂时别拦** —— 配置里 `dryRun: true`（默认就是）。
+2. **彻底不装监听器** —— 配置里 `enabled: false`。
+3. **从 patch 里摘掉** —— 注释或删掉 `cordis.patch.yml` 里 `id: turn-gate` 那一条。
+
+## 目录
+
+```
+dsh-turn-gate/
+├── lib/
+│   ├── index.js        胶水：订阅事件、记账、轮次收尾时裁决、steer
+│   ├── judge.js        纯逻辑：词表、验证判定、去重键、decide。零 import，可单独 node 跑
+│   ├── fingerprint.js  产物指纹：给文件算 sha256，「验的是哪一版」靠它
+│   └── ledger.js       项目维护日志：读写、1.x 迁移、简报渲染
+├── tests/
+│   ├── judge.test.mjs      node:test，词表边界 + 假 ctx 跑通整条链路
+│   ├── evidence.test.mjs   node:test，证据记录：挑文件、分档、去重、真写盘
+│   ├── target.test.mjs     node:test，验证对象对不对
+│   ├── ledger.test.mjs     node:test，维护日志 + 1.x 迁移 + 多会话并发
+│   ├── carry.test.mjs      node:test，指纹、跨回合沿用、过期提醒
+│   └── resume.test.mjs     node:test，上轮未结算、跨重启标注
+├── cordis.patch.yml
+├── README.md
+├── CHANGELOG.md
+└── package.json
+```
+
+## 怎么验证它生效了
+
+三档证据，从「代码对不对」到「线上有没有在跑」：
+
+**1. 跑测试（不用起 DSH）**
+
+`lib/judge.js` 刻意不 import 任何东西（连 cordis 都不碰），`lib/index.js` 只 import
+`node:crypto` 与同目录 `./judge.js`，所以改判定规则时不必起 DSH：
+
+```powershell
+$node = "node"
+$files = "tests/judge.test.mjs","tests/evidence.test.mjs","tests/target.test.mjs",
+         "tests/ledger.test.mjs","tests/carry.test.mjs","tests/resume.test.mjs",
+         "tests/records.test.mjs","tests/strong-verification.test.mjs",
+         "tests/silent-failure.test.mjs"
+
+# 沙箱里要一次把文件列全（裸 node --test tests/ 会把目录当模块导入 → ERR_UNSUPPORTED_DIR_IMPORT）
+& $node --test --test-isolation=none $files
+```
+
+**九个文件合计 215 项全过，0 失败。**
+`package.json` 的 `scripts.test` 就是这一行，在有完整权限的环境里 `pnpm test` 也行。
+
+**2. 看证据文件（真跑起来之后）**
+
+```powershell
+Get-Content "$env:USERPROFILE\.dsh\turn-gate.jsonl" -Tail 3
+```
+
+每一轮结束一行 JSON，字段：`at`（ISO 时间）/ `turn` / `session`（会话 id —— 所有会话共用
+这一个文件，靠它分开统计）/ `claim`（**本回合最后一条可见文本**，超 200 字截断；它**不代表
+判定结果**，判没判看自诊断日志里的 `宣称=`）/ `changedFiles`（本回合改过的文件）/
+`verifications`（跑过的验证调用，每条 `{ tool, ok, summary }`）/ `status`（`PASS` /
+`UNVERIFIED` / `INCOMPLETE`）。文件在长 = 插件在跑；要复盘某次误判，拿 `session` + `turn`
+回自诊断日志里对那一行。同一个 turn 只会有一行（`steer` 之后轮次号不变，收尾会再来一次，
+但记账只在第一次）。
+
+**3. 看自诊断日志（该拦没拦时用它）**
+
+```powershell
+Get-Content "$env:USERPROFILE\.dsh\turn-gate-debug.log" -Tail 20
+```
+
+启动时一行 `已启用：dryRun=… 证据记录=…`；每轮一行四项判定输入
+（`lastTextTurn` / 字数 / 宣称 / 已验证 / 改文件数 / 调用数）；收尾一行 `verdict=pass`
+或被拦时的 `已打回一次`。**这一行如果压根没有，说明插件没加载**（不是没命中）。
+
+
+## 未确认
+
+写这个包时没能在真机上跑起来验证（硬边界：不重启 DSH、不动 profile），以下几条是
+**按源码推断的，不是实测的**：
+
+1. **记账方式与官方实践有偏离。** practices 第 26 条要求用 `ctx.sessionProjections` 而不是
+   订阅 `session/event` 重扫。这里用了 `session/event` 增量记账 —— 因为投影定义强制要求
+   `stateSchema`（zod），而本插件零裸包名依赖，解析不到 `zod`。偏离的代价是：会话恢复
+   （resume / 分叉）时内存状态是空的，插件得从下一条事件开始重新记账，所以**恢复后的
+   第一个回合大概率不会拦**（它没看到这一回合早先的 `tool/call`）。宁可漏拦，不误拦。
+2. **日志落点未确认。** `ctx.logger.info` 在 DSH 桌面端最终写到哪个文件、UI 里能不能看见，
+   没在真机核对。若看不见，把 `dryRun` 判断改成 `ctx.logger.debug` 或临时 `console.warn`
+   也能出字（`makeLogger` 已有 console 兜底）。
+3. **手搓 UserMessage 未经真机。** 插件不能 import `@deepseek-ai/dsh-llm`（裸包名解析不到），
+   所以 `createSteerMessage` 自己拼 `{ id: randomUUID(), role: 'user', content, source }`。
+   依据是 `createUserMessage` 内部也就这么拼（`dsh-llm/src/message.ts:246-250`）、`MessageId`
+   只是编译期 brand、运行时无校验；`source` 用 `{ kind: 'turn-gate', form: 'notice', summary }`，
+   与 plan-mode / tool-jobs / subagent / repeat-tool-reminder / workspace-changes 五处内置写法一致。
+   但 `agent.steer()` 在真机吃不吃这个形状，**没验过**。
+4. **词表边界必然有误判。** 见「副作用」。
+5. **`agent/turn-stopping` 里 `steer` 的时序未实测。** 源码上（`dsh-agent-loop/src/agent.ts:31225`）
+   循环是 `await dispatch.serial('agent/turn-stopping', ...)` 之后才看
+   `inbox.nextStep.length`，所以监听器里 `steer` 应该生效；没在运行中的进程里验证过。
+6. **`Config` 用了 standard-schema 形状，没实测。** cordis 的 `resolveConfig` 会对导出的
+   `Config` 调 `Config['~standard'].validate(raw)`（`cordis/src/fiber.ts:50-62`），返回
+   `{ value }` 才算过。形状按源码写的，`{ issues }` 那条错误路径没走过。
+
+## 已知限制
+
+想把「这插件不行的地方」一次看全就看这里；细节在上面各节，不重复。
+
+| 限制 | 影响 | 细节在哪 |
+|---|---|---|
+| 判定是**词表启发式，不是理解** | 「改完了，只是文档不需要跑命令」这类老实汇报会被误判 | 上面「副作用」 |
+| `dryRun` 默认 **`true`** | 开箱不拦，只在日志里说「本该拦」 | 上面「副作用」 |
+| 会话恢复（resume / 分叉）后内存状态为空 | **恢复后的第一个回合大概率不拦** | 上面「未确认」第 1 条 |
+| `steer` 在真机吃不吃手搓的 UserMessage | 没验过；不生效就退回 dryRun 观察 | 上面「未确认」第 3 条 |
+| `agent/turn-stopping` 里 `steer` 的时序 | 源码上应该生效，没在运行中进程验证 | 上面「未确认」第 5 条 |
+| `Config` 的 `{ issues }` 错误路径 | 没走过，配错可能不报错而是静默用默认值 | 上面「未确认」第 6 条 |
+| **恢复后首回合**与**纯汇报**是刻意放过的 | 宁可漏拦，不误拦；漏掉的回合不会补 | 口径写在「判定：三道闸」 |
+
+一条澄清：上面「未确认」第 2 条说「日志落点未确认」——那一版之后加了 `debugPath`
+自诊断落盘（0.3.1），现在日志有确定落点 `<DSH_HOME>/turn-gate-debug.log`，
+「看不见日志」不再是风险；**看不见那一行 = 插件没加载**。
+

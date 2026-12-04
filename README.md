@@ -1,0 +1,129 @@
+# 飞鱼港 · Feiyugang
+
+> 给 DeepSeek Harness 装一道闸：**模型说「完成了」，先拿证据来过关。**
+
+模型跑长任务，前半程老实，后半程开始漂：
+
+- 说「已修复」「搞定了」，可这一回合它一条命令都没跑 —— 只是读了几个文件、改了代码。
+- 会话重启后忘了当初要干嘛，绕着原地打转。
+- 上一轮答应了「下一步去查」，下一轮不提了，任务悄悄地烂在角落。
+
+这不是模型在故意偷懒，是**没人验收**。轮次一关就算完，说明白点：摸鱼划水没有成本。
+
+飞鱼港管验收。名字取自渔港 —— 船进港要查验，鱼获合不合格不是船长自己说了算。
+
+## 五个包
+
+| 包 | 干什么 | 测试 |
+|---|---|---|
+| **[dsh-turn-gate](packages/dsh-turn-gate)** | 完成门禁 + 每轮证据 + 维护日志注入。**主推**，治长任务漂移 | 215 |
+| **[dsh-tool-scope](packages/dsh-tool-scope)** | 按会话目录把工具收窄成 code / doc / all 三档 | 112 |
+| **[dsh-bookkeeping](packages/dsh-bookkeeping)** | 对话式记账：记一笔、查月账、管预算 | 63 |
+| **[dsh-light-tool](packages/dsh-light-tool)** | DLT 工具链：每轮花费与余额、PDF·Word·Excel 读写、编译环境表、直接执行程序 | 31 |
+| **[dsh-agent-md](packages/dsh-agent-md)** | 用 `AGENT.md` 给会话装人格与规矩 | 38 |
+
+五个包都能单独装、单独用。合起来是一套：门禁管「敢不敢说完成」，工具收窄管「有没有多余的手」，人格管「说话像不像个人」。
+
+## dsh-turn-gate：它到底怎么拦
+
+轮次真正关闭前，插件查三件事：
+
+1. **它在宣称完成吗** —— 只看这一回合最后一段话。命中「完成 / 搞定 / 修好 / 收工 / 通过」这类词才算；
+   带疑问（`吗` `要不要`）、否定（`没完成` `跑不通`）、将来（`接下来` `如果`）的整句都不算。
+2. **这回合真验过吗** —— 只认命令类工具（`pwsh` / `dlt_run` / `dlt_build`，可自己加）。
+   读文件、改文件**不算验证**；跑了但报错的命令也不算。
+3. **同一个回合打回过没有** —— 打回过就放过。没有这条，它每说一次「完成了」就被打回一次，死循环。
+
+三条都过，才用 `agent.steer()` 塞一句话进它下一步的收件箱。轮次因此不关，模型得再走一步：
+要么补上验证命令并把输出贴出来，要么改口说清哪部分没验。
+
+另外两件顺带治的：
+
+- **每轮记一条证据**（`~/.dsh/turn-gate.jsonl`）：这一轮改了哪些文件、跑了哪些验证、结论是 PASS / UNVERIFIED。
+  事后复盘「它当时说完成，到底验了没有」，翻这个文件就行。
+- **项目维护日志**（项目根放一份 `ledger.json`）：每轮把「目标 / 不能碰的规矩 / 最近几条改动」注入回来。
+  治会话重启后忘了自己是谁。任务规划归任务计划，这里只记事实。
+
+细节、配置项、已知限制都写在 [包内 README](packages/dsh-turn-gate/README.md)，包括它**不擅长什么**。
+
+## 一个诚实的提醒
+
+判定是**词表启发式，不是理解**。所以：
+
+- 老实说「改完了，这只是文档，不用跑命令」的回合，可能会被误判一次。
+- `dryRun` **默认开启**：开箱只记日志、不真拦。先在日志里看一周，觉得准了，再把 `cordis.patch.yml` 里的 `dryRun: false` 取消注释。
+- 刻意放过两类：会话恢复后的第一个回合（内存状态是空的）、纯汇报。**宁可漏拦，不误拦**。
+
+不想被误拦就把 `verificationTools` 配成你自己的验证命令，或者直接关掉。
+
+## 安装
+
+这些包**还没发到 npm**，目前从源码挂进 DSH profile。
+
+```bash
+git clone https://github.com/FlyingPureGRoach/feiyugang.git
+```
+
+然后编辑 DSH profile 的 `package.json`（通常在 `~/.dsh/profiles/<profile 名>/package.json`），
+把要装的包加成 `link:` 依赖：
+
+```json
+{
+  "dependencies": {
+    "dsh-turn-gate": "link:/绝对路径/feiyugang/packages/dsh-turn-gate"
+  }
+}
+```
+
+在 profile 目录执行 `pnpm install`，重启 DSH。插件靠包内的 `cordis.patch.yml` 自动挂载，
+配置项也在那个文件里改。
+
+> 装完如果 DSH 起不来，检查 profile 的 `node_modules/@deepseek-ai/` 下是不是只留了
+> `cosmokit` 和 `schemastery` —— 多出来的宿主包副本会被误解析，导致崩溃。
+
+## 跑测试
+
+五个包都是零构建的纯 JS，拉下来直接跑（需要 Node 22+）：
+
+```bash
+node --test packages/dsh-turn-gate/tests/*.test.mjs
+node --test packages/dsh-tool-scope/tests/*.test.mjs
+node --test packages/dsh-agent-md/tests/*.test.js
+node --test packages/dsh-light-tool/tests/*.test.mjs
+```
+
+`dsh-bookkeeping` 的测试要装依赖（`better-sqlite3`）：
+
+```bash
+cd packages/dsh-bookkeeping && pnpm install && node --test tests/*.test.mjs
+```
+
+沙箱环境里 `node --test` 会因 spawn 子进程被拒而报 `EPERM`，这种情况加 `--test-isolation=none` 单进程跑。
+
+## 仓库结构
+
+```
+feiyugang/
+├── packages/
+│   ├── dsh-turn-gate/     完成门禁（主推）
+│   ├── dsh-tool-scope/    工具档位
+│   ├── dsh-bookkeeping/   记账
+│   ├── dsh-light-tool/    DLT 工具链
+│   └── dsh-agent-md/      AGENT.md 人格
+├── LICENSE
+└── package.json           工作区根（npm workspaces）
+```
+
+每个包自成一体：自己的 `package.json`、`cordis.patch.yml`、`CHANGELOG.md`、测试。
+
+## 许可与来源
+
+整体 MIT。其中三个包是收编 / 移植来的，版权与来源照原样保留：
+
+| 包 | 来源 | 版权 |
+|---|---|---|
+| `dsh-bookkeeping` | 收编自社区记账插件（上游已归档） | Copyright (c) 2026 dsh-bookkeeping contributors |
+| `dsh-light-tool` | fork 自 DLT（DeepSeek Light Tool） | Copyright (c) 2026 L2959159224@Outlook.com |
+| `dsh-agent-md` | 上游人格配置插件 | Copyright (c) 2026 smile |
+
+`dsh-turn-gate` 与 `dsh-tool-scope` 是本仓库原创。

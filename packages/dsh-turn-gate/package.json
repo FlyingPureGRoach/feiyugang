@@ -1,0 +1,53 @@
+{
+  "name": "dsh-turn-gate",
+  "version": "1.4.14",
+  "type": "module",
+  "description": "完成门禁：说了完成却没验证，回合收尾时当场打回；每轮记一行证据（带产物指纹）；读到项目维护日志就每轮把目标与规矩注入进来。",
+  "keywords": [
+    "deepseek",
+    "deepseek-harness",
+    "dsh",
+    "dsh-plugin",
+    "turn-stopping",
+    "verification",
+    "guard",
+    "agent",
+    "long-horizon"
+  ],
+  "main": "lib/index.js",
+  "exports": {
+    ".": "./lib/index.js",
+    "./cordis.patch.yml": "./cordis.patch.yml",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "lib",
+    "cordis.patch.yml",
+    "README.md",
+    "CHANGELOG.md"
+  ],
+  "scripts": {
+    "test": "node --test --test-isolation=none tests/judge.test.mjs tests/evidence.test.mjs tests/target.test.mjs tests/ledger.test.mjs tests/carry.test.mjs tests/resume.test.mjs tests/silent-failure.test.mjs tests/strong-verification.test.mjs tests/records.test.mjs"
+  },
+  "peerDependencies": {
+    "@deepseek-ai/cordis": "^4.0.1"
+  },
+  "engines": {
+    "node": "^22.19.0 || >=24.0.0"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/FlyingPureGRoach/feiyugang.git",
+    "directory": "packages/dsh-turn-gate"
+  },
+  "bugs": {
+    "url": "https://github.com/FlyingPureGRoach/feiyugang/issues"
+  },
+  "homepage": "https://github.com/FlyingPureGRoach/feiyugang/tree/main/packages/dsh-turn-gate#readme",
+  "license": "MIT"
+}

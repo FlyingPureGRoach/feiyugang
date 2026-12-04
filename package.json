@@ -1,0 +1,21 @@
+{
+  "name": "feiyugang",
+  "version": "0.0.0",
+  "private": true,
+  "description": "飞鱼港 — 给 DeepSeek Harness 装一道闸：模型说完成了，先拿证据来过关。治长任务漂移与摸鱼划水。",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/FlyingPureGRoach/feiyugang.git"
+  },
+  "bugs": {
+    "url": "https://github.com/FlyingPureGRoach/feiyugang/issues"
+  },
+  "homepage": "https://github.com/FlyingPureGRoach/feiyugang#readme",
+  "workspaces": [
+    "packages/*"
+  ],
+  "engines": {
+    "node": ">=22"
+  }
+}

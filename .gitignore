@@ -1,0 +1,17 @@
+# 依赖
+node_modules/
+
+# 日志与证据（turn-gate 的运行痕迹，属于本机状态，不进版本库）
+*.log
+*.jsonl
+
+# 临时文件
+*.tmp
+*.bak
+*.bak-*
+
+# 编辑器 / 系统
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
