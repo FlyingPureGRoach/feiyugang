@@ -1,6 +1,6 @@
 ---
 name: feiyugang-workspace
-description: Audit or set up a project workspace against the six-file standard (AGENT.md, 交接.md, knowledge-trees/, 工作区变动记录.md, specs/, tools/); use when starting a new project directory or asked to check, standardize, or tidy an existing workspace.
+description: Audit or set up a project workspace against the six-file standard (AGENT.md, 交接.md, knowledge-trees/, logs/, specs/, tools/); use when starting a new project directory or asked to check, standardize, or tidy an existing workspace.
 ---
 
 # 工作区标准
@@ -26,7 +26,7 @@ DSH 启动时自动扫这个目录，不用改任何配置。拷完在会话里�
 | `AGENT.md` | **必有** | 这是什么地方、有什么规矩、别碰什么、进来先读哪 | 冷启动第一份，让 AI 一进门就知道怎么干活 | 几乎不变 |
 | `交接.md` | **必有** | 做到哪、下一步、待办、刚踩的坑 | 冷启动第二份，接着上一轮往下干 | 每次收工 |
 | `knowledge-trees/` | 按需 | 踩过的坑、能复用的经验 | 跨项目查「这错我是不是见过」 | 偶尔新增 |
-| `工作区变动记录.md` | 按需 | 只追加的流水账 | 事后查「某天改了什么」 | 只往后加 |
+| `logs/` | 按需 | 按天一个文件的流水 | 事后查「某天改了什么」 | 只往后加 |
 | `specs/` | 按需 | 方案、工单、审计报告 | 动手时的决策依据 + 事后「当初为什么这么干」 | 一个项目一批 |
 | `tools/` | 按需 | 能重复跑的小脚本 | 做事的手，不是知识也不是方案 | 需要才加 |
 
@@ -85,7 +85,7 @@ skill 产出的东西落在上面六个格子里，不单独建目录：
 | `grill-me` / `grilling` | 对方案的质疑与修正 | 不单独落盘，结论进 `specs/` 或 `交接.md` |
 | `tdd` / `implement` | 代码 + 测试 | 源码目录 + `tests/` |
 | `diagnosing-bugs` | 根因与复现步骤 | `knowledge-trees/`，一个坑一篇 |
-| `retro` | 改进项 | 当场修；改了什么进 `工作区变动记录.md` |
+| `retro` | 改进项 | 当场修；改了什么进 `logs/` |
 | `handoff` | 交接文档 | 直接写进 `交接.md` |
 | `domain-modeling` | 术语表、ADR | `specs/` |
 
