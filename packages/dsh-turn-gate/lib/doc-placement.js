@@ -66,7 +66,10 @@ export const DEFAULT_RULES = Object.freeze([
   Object.freeze({
     id: 'R1',
     type: 'line',
-    files: Object.freeze(['交接.md', 'AGENT.md', 'knowledge-trees/']),
+    // R1 只管两份「跟着每次改动走」的文件：规矩与进度。知识树里的日期是
+    // `### [2026/8/27] 标题` 那种 leaf 格式，本来就是正规写法；扫描真实文件时
+    // `knowledge-trees/index.md` 就因此误报过两条，所以不把树纳进来。
+    files: Object.freeze(['交接.md', 'AGENT.md']),
     verbs: R1_VERBS,
     excludes: R1_EXCLUDES,
     // R1 查块外：树里举例子写流水，是教学示例，不是流水。
@@ -77,8 +80,10 @@ export const DEFAULT_RULES = Object.freeze([
   Object.freeze({
     id: 'R2',
     type: 'detail',
-    // `#root-md` 是特殊标记：传进来的相对路径不带目录分隔符、且以 `.md` 结尾。
-    files: Object.freeze(['AGENT.md', '#root-md']),
+    // 同样只管规矩与进度两份。操作手册（`TOOLS.md`）、版本快照（`V1.1.0.md`）
+    // 本来就该写命令块 —— 扫真实文件时这两份各被误报 4 处和 1 处。
+    // `#root-md`（根目录任意 md）留给规则外置时按需启用。
+    files: Object.freeze(['AGENT.md', '交接.md']),
     minLines: 4,
     suggestedPath: 'knowledge-trees/',
     level: 'block',

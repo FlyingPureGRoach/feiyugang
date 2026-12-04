@@ -1,6 +1,6 @@
 {
   "name": "dsh-turn-gate",
-  "version": "1.5.0",
+  "version": "1.5.1",
   "type": "module",
   "description": "完成门禁：说了完成却没验证，回合收尾时当场打回；每轮记一行证据（带产物指纹）；读到项目维护日志就每轮把目标与规矩注入进来。",
   "keywords": [
