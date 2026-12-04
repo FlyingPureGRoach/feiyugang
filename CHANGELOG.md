@@ -22,6 +22,10 @@
 
 - 新增 `tools/check-test-manifest.mjs`：拿 `tests/` 里实际有几个测试文件，比 `package.json` 的 `scripts.test` 点了几个。漏一个就是假绿灯 —— `pnpm test` 照样绿，那几条根本没跑。
 - `tools/scrub-paths.mjs` 支持 `--root`，能扫任意工作区，判定逻辑仍只从本仓库取一份。
+- 新增 `skills/feiyugang-workspace/`：DSH skill，管「工作区该怎么摆文件」—— 两个必有（`AGENT.md`、`交接.md`）+ 四个按需（`knowledge-trees/`、`工作区变动记录.md`、`specs/`、`tools/`）。带只读体检脚本 `check.mjs`，退出码 0 齐 / 1 缺 / 2 用错。
+- 新增 `tools/new-workspace.mjs`：一条命令给空白目录铺工作区骨架（`AGENT.md` + `任务树.md` + `.gitignore`），并把工具档位记进 `<DSH_HOME>/tool-scope.json`。路径取 `$DSH_HOME` 或当前用户家目录，不写死用户名。
+
+飞鱼港管「说完成要交证据」，这个 skill 管「工作区本身长什么样」—— 一件事一个工具，别指望一道闸全包。
 
 ## v1.5.0 — 2026-12-04
 
