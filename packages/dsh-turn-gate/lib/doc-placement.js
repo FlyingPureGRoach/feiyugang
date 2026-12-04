@@ -17,6 +17,15 @@
  */
 const LINE_START_DATE = /^\s*(?:[-*]\s+)?(?:\*\*)?(?:20\d{2})[-/年]\d{1,2}[-/月]\d{1,2}/
 
+/**
+ * 表格形态的流水：`| 2026-11-21 | 选题确认 | … |`，日期是**第一格**。
+ *
+ * 1.5.2 补的。旧判据只认行首 `- 日期` 与裸日期，表格行首是竖线，一律漏判 ——
+ * 毕业项目的 `交接.md` 里那张 24 行的「## 已完成」表就是这么躲过去的。
+ * 这种行**不要求**出现完成态动词：第一格是日期，基本只有历史记录表会这么写。
+ */
+const TABLE_ROW_START_DATE = /^\s*\|\s*(?:\*\*)?(?:20\d{2})[-/年]\d{1,2}[-/月]\d{1,2}/
+
 /** R1 认的完成态动词。收得窄一点：宁可漏认，不要误伤。 */
 const R1_VERBS = Object.freeze([
   '改成', '修好', '修了', '上线', '装了', '装好', '删掉', '删了',
@@ -74,7 +83,7 @@ export const DEFAULT_RULES = Object.freeze([
     excludes: R1_EXCLUDES,
     // R1 查块外：树里举例子写流水，是教学示例，不是流水。
     codeBlock: 'skip',
-    suggestedPath: '工作区变动记录.md',
+    suggestedPath: 'logs/',
     level: 'block',
   }),
   Object.freeze({
@@ -157,9 +166,11 @@ function checkLineRule(rule, content) {
   const found = []
   lines.forEach((text, index) => {
     if (skip.some(([from, to]) => index >= from && index <= to)) return
-    if (!LINE_START_DATE.test(text)) return
+    const tableRow = TABLE_ROW_START_DATE.test(text)
+    if (!tableRow && !LINE_START_DATE.test(text)) return
     if (excludes.some(word => text.includes(word))) return
-    if (!verbs.some(verb => text.includes(verb))) return
+    // 表格第一格是日期，本身就是「历史记录表」的强信号，不再要求完成态动词。
+    if (!tableRow && !verbs.some(verb => text.includes(verb))) return
     found.push({
       rule: rule.id,
       line: index + 1,
@@ -226,7 +237,10 @@ function checkDetailRule(rule, content) {
  * 它必然是流水。`specs/` 是一次性方案，`_archive_*` 是归档，`feiyugang/` 是镜像。
  */
 const EXEMPT_PATHS = Object.freeze([
+  // 旧结构留下的指路页：标准已改用 logs/，这份不再当流水容器，但老工作区还留着它。
   /^工作区变动记录\.md$/,
+  // 新结构：一天一个文件、只往后加 —— 它整份都该是流水。
+  /(?:^|\/)logs\//,
   /(?:^|\/)specs\//,
   /(?:^|\/)_archive_/,
   /(?:^|\/)feiyugang\//,

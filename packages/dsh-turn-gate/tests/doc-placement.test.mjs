@@ -31,7 +31,8 @@ test('R1：交接.md 里日期开头的完成流水要被抓出来', () => {
   assert.equal(found.length, 1)
   assert.equal(found[0].rule, 'R1')
   assert.equal(found[0].line, 3)
-  assert.equal(found[0].suggestedPath, '工作区变动记录.md')
+  // 1.5.2 起去向从「工作区变动记录.md」改成 logs/：旧结构废弃，流水按天进日志目录。
+assert.equal(found[0].suggestedPath, 'logs/')
   assert.equal(found[0].level, 'block')
 })
 
@@ -224,4 +225,54 @@ test('边界：未闭合的围栏块按到文件末尾算，划水行仍要被�
   const found = checkPlacement('交接.md', content)
   assert.equal(found.length, 1)
   assert.equal(found[0].line, 5)
+})
+
+// ── 3. 表格形态的历史流水（1.5.2）────────────────────────────────────────
+// 缘起：毕业项目的交接.md 里有一张 24 行的「## 已完成」表，每行 `| 2026-11-21 | … |`。
+// 旧判据只认行首 `- 日期` / `日期`，表格行首是竖线，**一处都没抓到**。
+// 而且那张表里大半行不含完成态动词（「选题确认」「训练代码」），所以光加日期形态
+// 还不够 —— 表格第一格是日期这个事实本身就是强信号，不再额外要求动词。
+
+// 3.1 表格行首日期 → 命中（样例直接抄毕业项目的真实内容）
+test('R1：表格第一格是日期就算流水，不要求行里有完成态动词', () => {
+  const content = [
+    '## 已完成',
+    '',
+    '| 日期 | 内容 | 产物 |',
+    '|---|---|---|',
+    '| 2026-11-21 | 选题确认 | 题目与导师信息记入 README |',
+    '| 2026-11-24 | 训练代码 | src/：解码、字符表、数据、模型 |',
+  ].join('\n')
+  const found = checkPlacement('交接.md', content)
+  assert.equal(found.length, 2)
+  assert.deepEqual(found.map(item => item.line), [5, 6])
+  assert.equal(found[0].rule, 'R1')
+})
+
+// 3.2 反例：表头、分隔线、日期不在第一格 —— 都不许报
+test('R1 反例：表头 / 分隔线 / 日期在第二格 —— 都不算流水', () => {
+  const content = [
+    '| 日期 | 内容 | 产物 |',
+    '|---|---|---|',
+    '| 备注 | 2026-11-21 | 这条的日期不在第一格 |',
+    '| 待定 | 见 2026-12-03 那条 |',
+  ].join('\n')
+  assert.deepEqual(checkPlacement('交接.md', content), [])
+})
+
+// 3.3 反例：表格行里有排除词就放行（将来时、否定句不该被打回）
+test('R1 反例：表格行里出现排除词，即使第一格是日期也放行', () => {
+  const content = [
+    '| 2026-12-10 | 下次再定 | 还没开始 |',
+    '| 2026-12-11 | 之前讨论过，是否要做 |',
+  ].join('\n')
+  assert.deepEqual(checkPlacement('交接.md', content), [])
+})
+
+// 3.4 判定出来的去处要指向 logs/，不再是旧的「工作区变动记录.md」
+test('R1：历史流水的去向是 logs/，不是旧的 工作区变动记录.md', () => {
+  const content = '- **2026-12-04** 改成新版本\n'
+  const found = checkPlacement('交接.md', content)
+  assert.equal(found.length, 1)
+  assert.equal(found[0].suggestedPath, 'logs/')
 })
