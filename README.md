@@ -112,6 +112,58 @@ cd packages/dsh-bookkeeping && pnpm install && node --test tests/*.test.mjs
 
 沙箱环境里 `node --test` 会因 spawn 子进程被拒而报 `EPERM`，这种情况加 `--test-isolation=none` 单进程跑。
 
+## 工作区标准（配套 skill）
+
+飞鱼港管「说完成要交证据」。**工作区本身该长什么样**是另一件事，由 skill 管。
+
+`skills/feiyugang-workspace/` 是一个 DSH skill：任何工作区按同一骨架摆文件，**两个必有 + 四个按需**。
+
+| 文件 | 必有? | 放什么 | 起什么作用 |
+|---|---|---|---|
+| `AGENT.md` | **必有** | 这是什么地方、有什么规矩、别碰什么 | 冷启动第一份 |
+| `交接.md` | **必有** | 做到哪、下一步、待办 | 冷启动第二份 |
+| `knowledge-trees/` | 按需 | 踩过的坑、能复用的经验 | 跨项目查「这错我见过没」 |
+| `工作区变动记录.md` | 按需 | 只追加的流水账 | 事后查「某天改了什么」 |
+| `specs/` | 按需 | 方案、工单、审计报告 | 决策依据 |
+| `tools/` | 按需 | 能重复跑的小脚本 | 做事的手 |
+
+为什么只有两个必有：任何一次冷启动都必须回答「这是什么地方」和「干到哪了」。缺前者会乱动手，缺后者会干重复活。
+
+**文件名必须是单数 `AGENT.md`。** DSH 的 agent-md 插件里写死了 `localNames: ['AGENT.md']`，社区惯用的 `AGENTS.md`（复数）写了也进不了上下文——名字错了，整份规矩等于没写。
+
+### 装法
+
+把 `skills/feiyugang-workspace/` 整个目录拷到用户 skill 目录：
+
+```powershell
+# Windows: %USERPROFILE%\.dsh\skills\feiyugang-workspace\
+# macOS/Linux: ~/.dsh/skills/feiyugang-workspace/
+```
+
+拷完重启 DSH 自动扫到，不用改任何配置。
+
+### 用法
+
+体检（只读，不改文件）：
+
+```powershell
+node "<DSH_HOME>/skills/feiyugang-workspace/check.mjs" "<工作区目录>"
+```
+
+退出码 `0` 必备齐 / `1` 缺必备 / `2` 用错。
+
+新工作区一条命令铺好：
+
+```powershell
+node tools/new-workspace.mjs "<新目录>" --preset code
+```
+
+`--preset` 三档：`code` / `doc` / `all`，铺出 `AGENT.md` + `任务树.md` + `.gitignore`，并把工具档位记进 `<DSH_HOME>/tool-scope.json`。
+
+老工作区**只补不删**：有 `AGENTS.md` 就改名（内容一字节不动）、缺什么补什么、绝不覆盖已有内容。
+
+完整说明见 [skills/feiyugang-workspace/SKILL.md](skills/feiyugang-workspace/SKILL.md)。
+
 ## 脱敏自查
 
 `tools/scrub-paths.mjs` 用来找出仓库里残留的本机绝对路径和用户名：
@@ -136,8 +188,14 @@ feiyugang/
 │   ├── dsh-bookkeeping/   记账
 │   ├── dsh-light-tool/    DLT 工具链
 │   └── dsh-agent-md/      AGENT.md 人格
+├── skills/
+│   └── feiyugang-workspace/  工作区标准（配套 skill）
+│       ├── SKILL.md          六文件标准与用法
+│       └── check.mjs         只读体检
 ├── tools/
-│   └── scrub-paths.mjs    脱敏自查（找残留的本机路径）
+│   ├── new-workspace.mjs    给空白目录铺工作区骨架
+│   └── scrub-paths.mjs      脱敏自查（找残留的本机路径）
+├── CHANGELOG.md
 ├── LICENSE
 └── package.json           工作区根（npm workspaces）
 ```
