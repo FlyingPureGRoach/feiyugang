@@ -44,6 +44,8 @@ import {
   verificationKey,
 } from './judge.js'
 
+import { CONFIG_FILE_NAME, loadConfig } from './doc-placement-config.js'
+import { checkTurnDocs } from './doc-placement-hook.js'
 import { carryFrom, fingerprintFiles } from './fingerprint.js'
 
 import {
@@ -426,6 +428,39 @@ async function gate(payload, settings, states, ledgers, log, ctx) {
     state.staleNotice = { turn, files: changedFiles }
   }
 
+  /**
+   * 核验这一轮改过的 Markdown 有没有写错位置。
+   *
+   * 挂在「验证过了」之后：验证是硬骨头，文档归属是顺手一查。验证都没过的回合
+   * 先补验证，别让两件事抢同一次打回机会 —— 一次只打回一个问题，原因只有一个。
+   * @returns {string | null} 打回文案；没事返回 null。
+   */
+  const inspectDocPlacement = () => {
+    if (!settings.enabled) return null
+    if (state.docBlockedTurn === turn) return null
+    const config = loadConfig(join(dshHomeDir(), CONFIG_FILE_NAME))
+    if (config.warnings.length > 0) {
+      log('warn', '文档归属配置有问题，已按默认处理', { warnings: config.warnings })
+    }
+    const projectRoot = projectPathOf(ctx, agent)
+    if (projectRoot.length === 0) return null
+    const result = checkTurnDocs({
+      mode: config.mode,
+      rules: config.rules,
+      projectRoot,
+      changedFiles,
+      turn,
+      docBlockedTurn: state.docBlockedTurn,
+      readFile: path => readFileSync(path, 'utf8'),
+    })
+    if (result === null) return null
+    if (result.level === 'warn' || settings.dryRun) {
+      log('info', '文档写错位置（只记录，不打回）', { turn, findings: result.findings })
+      return null
+    }
+    return result.nudge
+  }
+
   const verdict = decide({
     claim,
     verified,
@@ -441,6 +476,14 @@ async function gate(payload, settings, states, ledgers, log, ctx) {
   })
   if (verdict === 'pass') {
     log('debug', `turn=${turn} verdict=pass`)
+    const docProblem = inspectDocPlacement()
+    if (docProblem !== null) {
+      // 与验证打回共用 `nudgedTurn` 之外的另一个标记：一边一次，互不顶掉。
+      state.docBlockedTurn = turn
+      agent.steer(createSteerMessage(docProblem, `turn ${turn} 文档写错位置`))
+      log('info', '文档写错位置，已打回', { turn, files: changedFiles })
+      return
+    }
     return
   }
 

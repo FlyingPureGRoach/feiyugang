@@ -1,5 +1,33 @@
 # 变更记录
 
+## 1.5.0 — 2026-12-04
+
+**加了一道文档归属核验：验证过了、但把内容写错了文件位置，同样打回。**
+
+12-04 整理 `AGENT.md` 与 `交接.md` 时暴露的老问题：规矩文件里塞着大段操作细节（完整 .NET
+调用、五行以上的命令块），而 `交接.md` 里攒了十七行历史流水 —— 那些本来是
+`工作区变动记录.md` 的活儿。主人为此讨论了四轮，最后定下的方向是：**不在写入那一刻拦，
+改成回合收尾时查「有没有乱写」**。理由是写入拦截依赖一个没被证实存在的 pre-execute 通道
+（`grep` 过 turn-gate 与 `@deepseek-ai` 实例，**零命中**），而事后核验正好接得上已有的
+`changedFiles`。
+
+- 新增 `lib\doc-placement.js`：纯函数 `checkPlacement(filePath, content, rules)`，跑两条规则 ——
+  R1 抓「根目录规矩文件里的历史流水」（行首日期 + 完成态动词 + 排除词），
+  R2 抓「正文裸写的完整 .NET 调用 / 五行以上含绝对路径的围栏块」。
+  R1 只查围栏块外、R2 查块内，一内一外互补。
+- 新增 `lib\doc-placement-config.js`：规则外置到 `~/.dsh/doc-placement.json`，改规则不用升版本重启。
+  坏配置一律退回默认**并留一条告警**，绝不抛、也绝不悄悄退化成「什么都不查」。
+- 新增 `lib\doc-placement-hook.js`：`checkTurnDocs()` 把已改的 md 读进来交给判定，拼成一句打回话。
+- `lib\index.js` 接线：挂在 `verdict === 'pass'` 之后 —— 验证都没过的回合先补验证，
+  一次只打回一个问题。`state.docBlockedTurn` 记「这一轮已因文档打回过」，不重复打回。
+- 豁免表：工作区变动记录 / `specs/` / `_archive_*` / `feiyugang/`。缺了第一条，
+  「只往里加、别删、别整理」这条纪律就自相矛盾 —— 它必然是流水。
+- 顺带修正 `package.json` 的 `scripts.test`：原来漏了 `records.test.mjs` 与
+  `strong-verification.test.mjs`，等于那两个文件从来没被 `pnpm test` 跑过。
+- 测试 215 → 252 项。
+
+**默认 `block`，但 `dryRun: true` 时降级成只记录** —— 跟验证打回保持一致，先看几天再开。
+
 ## 1.4.14 — 2026-12-03
 
 **证据记录开始写「这一轮是哪个项目」。**

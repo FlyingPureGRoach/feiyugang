@@ -27,6 +27,37 @@
 
 三道闸都过才动手。任何一步抛错都吞掉 —— 插件的错绝不该掀掉会话的轮次收尾。
 
+## 第四道闸：文档归属核验（1.5.0 起）
+
+前三道闸管「有没有验」，这一道管**「内容有没有写错文件」**：验证过了、也真的验了，但把操作细节塞进了 `AGENT.md`、把历史流水攒进了 `交接.md` —— 同样打回。
+
+它挂在三道闸**之后**，因为一次只打回一个问题，原因只有一个；验证都没过的回合先补验证。`state.docBlockedTurn` 记「这一轮已因文档打回过」，跟验证打回一样，同一轮不打第二次。
+
+两条规则：
+
+| 规则 | 抓什么 | 判据 | 该挪去 |
+|---|---|---|---|
+| R1 | 根目录规矩文件里的历史流水 | **行首**日期（`- **2026-12-04**` / `2026年12月4日` …）+ 完成态动词，且不含「不要 / 还没 / 下次 / 之前 / 是否」这类排除词 | `工作区变动记录.md` |
+| R2 | 文档里的操作细节 | 正文**裸写**的完整 .NET 调用（`[IO.File]::` / `[Text.Encoding]::` …）；或五行以上围栏块里含绝对路径 | `knowledge-trees/` |
+
+两处刻意的取舍：
+
+- **R1 只查围栏块外、R2 查块内**。树里举例子写一段假流水是教学，不是流水。
+- **R2 只认裸写的 .NET 调用**，包在行内反引号里算引述。不这么定，`AGENT.md` 铁律 5 里那两句现成的 `` `[IO.File]::ReadAllBytes($p)[0..2]` `` 会让你上线第一次就被自己打回。
+
+豁免表（一眼都不看）：`工作区变动记录.md`、`specs/`、`_archive_*`、`feiyugang/`、README / LICENSE / CHANGELOG 这类社区约定文件。缺了第一条，「只往里加、别删、别整理」这条纪律就自相矛盾 —— 它必然是流水。
+
+规则外置在 **`~/.dsh/doc-placement.json`**，改完下一轮就生效，不用升版本重启：
+
+```json
+{
+  "mode": "block",
+  "rules": [ /* 省略则用内置那两条；给了就整组替换 */ ]
+}
+```
+
+`mode` 三选一：`off` 不查、`warn` 只记日志、`block` 打回（默认）。配置写坏了不会瘫，也不会悄悄退化成「什么都不查」—— 退回默认并在日志里留一条告警。
+
 ## 配置项
 
 写在 `cordis.patch.yml` 的 `config:` 下，或者 profile 里挂载时给的配置块。
@@ -38,12 +69,12 @@
 | `verificationTools` | string[] | `['pwsh','dlt_run','dlt_build']` | 算「真验证」的工具名清单，可加自家命令。 |
 | `nudgeText` | string | 见 `lib/judge.js` 的 `DEFAULT_CONFIG` | 打回时说的那句话（后面会自动补上轮次和这回合调过的工具）。 |
 | `recordEvidence` | boolean | `true` | **每一轮**结束都往 `evidencePath` 追加一行 JSON，不管它这轮有没有说「完成」、有没有改文件。关掉就只判定不留痕。 |
-| `evidencePath` | string | `<DSH_HOME>/turn-gate.jsonl` | 证据文件路径，一行一条 JSON（带 `session`，多个会话共用一个文件也能分开统计）。`<DSH_HOME>` 指 `$DSH_HOME`，没设就是 `%USERPROFILE%\.dsh`。写盘失败只 warn，不让轮次收尾崩。 |
+| `evidencePath` | string | `C:\Users\user\.dsh\turn-gate.jsonl` | 证据文件路径，一行一条 JSON（带 `session`，多个会话共用一个文件也能分开统计）。写盘失败只 warn，不让轮次收尾崩。 |
 | `ledger` | boolean | `true` | 读到项目维护日志就每轮把「目标 / 规矩 / 最近几条」注入收件箱。关掉就完全不读不注入。 |
 | `ledgerFile` | string | `ledger.json` | 维护日志的文件名。从会话目录一路往上找，最近的一层优先（子项目可以有自己的一份）。**这个文件不会自动创建 —— 要先把 `ledger.json` 写在项目根目录，本会话才会读到。** |
-| `debugPath` | string | `<DSH_HOME>/turn-gate-debug.log` | 自诊断日志（纯文本，超过 256 KB 就不再追加）。**宿主日志在 GUI 里翻不到，出问题就看这个文件。** 留空 = 只走 `ctx.logger`。 |
+| `debugPath` | string | `C:\Users\user\.dsh\turn-gate-debug.log` | 自诊断日志（纯文本，超过 256 KB 就不再追加）。**宿主日志在 GUI 里翻不到，出问题就看这个文件。** 留空 = 只走 `ctx.logger`。 |
 
-九个键都在 `lib/judge.js` 的 `DEFAULT_CONFIG` 里有默认值，`normalizeConfig()` 会把空串、空数组、非布尔一律退回默认。本仓库的 `cordis.patch.yml` 只显式写了 `enabled: true` / `recordEvidence: true`，`dryRun` 走包内默认（`true`，只记日志不拦）；要真拦，把它改成 `false`。
+九个键都在 `lib/judge.js` 的 `DEFAULT_CONFIG` 里有默认值，`normalizeConfig()` 会把空串、空数组、非布尔一律退回默认。`cordis.patch.yml` 里现配的是 `enabled: true` / `dryRun: false` / `recordEvidence: true` / `evidencePath: 'C:\Users\user\.dsh\turn-gate.jsonl'`。`
 
 ## 项目维护日志（`ledger.json`）
 
@@ -52,7 +83,7 @@
 ```json
 {
   "version": 2,
-  "project": "my-project",
+  "project": "deep_one",
   "objective": "把甲改好",
   "constraints": ["不许换依赖"],
   "log": [
@@ -162,14 +193,23 @@ dsh-turn-gate/
 │   ├── index.js        胶水：订阅事件、记账、轮次收尾时裁决、steer
 │   ├── judge.js        纯逻辑：词表、验证判定、去重键、decide。零 import，可单独 node 跑
 │   ├── fingerprint.js  产物指纹：给文件算 sha256，「验的是哪一版」靠它
-│   └── ledger.js       项目维护日志：读写、1.x 迁移、简报渲染
+│   ├── ledger.js       项目维护日志：读写、1.x 迁移、简报渲染
+│   ├── doc-placement.js         第四道闸的判定：R1 抓流水、R2 抓操作细节。纯函数
+│   ├── doc-placement-config.js  规则外置读取：坏配置退回默认并留告警
+│   └── doc-placement-hook.js    接线层：把改过的 md 读进来交给判定，拼成打回话
 ├── tests/
 │   ├── judge.test.mjs      node:test，词表边界 + 假 ctx 跑通整条链路
 │   ├── evidence.test.mjs   node:test，证据记录：挑文件、分档、去重、真写盘
 │   ├── target.test.mjs     node:test，验证对象对不对
 │   ├── ledger.test.mjs     node:test，维护日志 + 1.x 迁移 + 多会话并发
 │   ├── carry.test.mjs      node:test，指纹、跨回合沿用、过期提醒
-│   └── resume.test.mjs     node:test，上轮未结算、跨重启标注
+│   ├── resume.test.mjs     node:test，上轮未结算、跨重启标注
+│   ├── silent-failure.test.mjs      node:test，出错不许静默
+│   ├── records.test.mjs             node:test，证据记录读回
+│   ├── strong-verification.test.mjs node:test，强验证 / 弱验证分档
+│   ├── doc-placement.test.mjs        node:test，第四道闸的判定（正例 + 反例都放行）
+│   ├── doc-placement-config.test.mjs node:test，坏配置退回默认
+│   └── doc-placement-hook.test.mjs   node:test，接线层：读文件、拼打回话、整轮一票
 ├── cordis.patch.yml
 ├── README.md
 ├── CHANGELOG.md
@@ -186,17 +226,15 @@ dsh-turn-gate/
 `node:crypto` 与同目录 `./judge.js`，所以改判定规则时不必起 DSH：
 
 ```powershell
-$node = "node"
-$files = "tests/judge.test.mjs","tests/evidence.test.mjs","tests/target.test.mjs",
-         "tests/ledger.test.mjs","tests/carry.test.mjs","tests/resume.test.mjs",
-         "tests/records.test.mjs","tests/strong-verification.test.mjs",
-         "tests/silent-failure.test.mjs"
+$node = "E:\DeepSeek_haenrss_1\resources\runtime\primary-runtime\dependencies\node\bin\node.exe"
+# 别自己手列文件 —— 漏一个就等于那个文件从来没跑过（1.5.0 修的就是这个坑）
+$files = @(Get-ChildItem tests -Filter *.test.mjs | ForEach-Object { $_.FullName })
 
 # 沙箱里要一次把文件列全（裸 node --test tests/ 会把目录当模块导入 → ERR_UNSUPPORTED_DIR_IMPORT）
 & $node --test --test-isolation=none $files
 ```
 
-**九个文件合计 215 项全过，0 失败。**
+**2026-12-04 实测：252 项全过**（十一个文件合计，0 失败）。
 `package.json` 的 `scripts.test` 就是这一行，在有完整权限的环境里 `pnpm test` 也行。
 
 **2. 看证据文件（真跑起来之后）**
