@@ -15,3 +15,6 @@ node_modules/
 Thumbs.db
 .idea/
 .vscode/
+
+# 脱敏工具的本机补充配置（里面是这台机器的真实路径，别提交）
+tools/scrub-paths.local.json

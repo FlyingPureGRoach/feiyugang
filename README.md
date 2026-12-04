@@ -100,6 +100,20 @@ cd packages/dsh-bookkeeping && pnpm install && node --test tests/*.test.mjs
 
 沙箱环境里 `node --test` 会因 spawn 子进程被拒而报 `EPERM`，这种情况加 `--test-isolation=none` 单进程跑。
 
+## 脱敏自查
+
+`tools/scrub-paths.mjs` 用来找出仓库里残留的本机绝对路径和用户名：
+
+```bash
+node tools/scrub-paths.mjs            # 只报告，一个字节都不改（默认）
+node tools/scrub-paths.mjs --write    # 真的换成中性占位
+node tools/scrub-paths.mjs --verbose  # 连每一处命中都打出来
+```
+
+真实路径不写死在脚本里，运行时从 `homedir()` 和当前目录推导（也能用 `--workspace` / `--home` 手动指定），所以脚本本身可以安全公开。在本仓库里跑，结果应该是「✓ 干净」。
+
+为什么留这么个东西：这份仓库是从一台具体机器的开发目录里分出来的，手动脱敏一次容易漏。它既是自查工具，也是同步闸门 —— 以后从工作目录搬新代码进来，跑一遍就知道有没有又把自己的 `C:\Users\你的名字` 带进去。
+
 ## 仓库结构
 
 ```
@@ -110,6 +124,8 @@ feiyugang/
 │   ├── dsh-bookkeeping/   记账
 │   ├── dsh-light-tool/    DLT 工具链
 │   └── dsh-agent-md/      AGENT.md 人格
+├── tools/
+│   └── scrub-paths.mjs    脱敏自查（找残留的本机路径）
 ├── LICENSE
 └── package.json           工作区根（npm workspaces）
 ```
