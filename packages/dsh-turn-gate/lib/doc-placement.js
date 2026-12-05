@@ -8,7 +8,8 @@
  * 不评价知识够不够、排查全不全。
  *
  * 纯函数：不读文件系统、不读配置、不碰 ctx。规则由调用方传进来，
- * 默认用 {@link DEFAULT_RULES}。
+ * 默认用 {@link DEFAULT_RULES}；外置配置走 `checkPlacement(file, content, loadConfig(路径))`，
+ * 这里只认 `config.rules`，读文件的活留给 `doc-placement-config.js`。
  */
 
 /**
@@ -70,7 +71,10 @@ const NON_DOC_BASENAMES = Object.freeze([
   'notice.md',
 ])
 
-/** 内置规则。T3 会把这份结构外置成 json。 */
+/**
+ * 内置规则。缺省用这份；外置 `~/.dsh/doc-placement.json` 配了 rules 就整组替换
+ * （规则结构见 `doc-placement-config.js`）。
+ */
 export const DEFAULT_RULES = Object.freeze([
   Object.freeze({
     id: 'R1',
@@ -109,6 +113,8 @@ function pathMatches(patterns, filePath) {
   const normalized = filePath.replace(/\\/g, '/')
   const base = normalized.split('/').pop()
   return patterns.some(pattern => {
+    // 外置 JSON 里写了数字、null 之类不是字符串的项：当没写，别让 endsWith 抛。
+    if (typeof pattern !== 'string' || pattern.length === 0) return false
     if (pattern === '#root-md') {
       if (normalized.includes('/') || !normalized.toLowerCase().endsWith('.md')) return false
       return !NON_DOC_BASENAMES.includes(normalized.toLowerCase())
@@ -256,23 +262,43 @@ function isExempt(normalized) {
 }
 
 /**
+ * 把第三个参数收成规则数组。
+ *
+ * 收三种写法：
+ *   1. 规则数组（老写法，`checkTurnDocs` 用的就是它）；
+ *   2. `loadConfig()` 的返回值 —— 这样「外置 JSON → 判定」只有一条路，
+ *      调用方不用自己从 `config` 里掏 `rules`；
+ *   3. 其它（显式 null、数字、没有 `rules` 的对象）一律当「没有规则」返回空数组。
+ *      别退回内置 —— 调用方明说了不用规则，替他做主反而会把空数组当成「全查」。
+ *      参数**不传**时才用内置，那由默认参数管。
+ * @param {unknown} rules - 调用方给的东西。
+ * @returns {readonly object[]} 规则数组。
+ */
+function resolveRules(rules) {
+  if (Array.isArray(rules)) return rules
+  if (rules !== null && typeof rules === 'object' && Array.isArray(rules.rules)) return rules.rules
+  return []
+}
+
+/**
  * 核验一份 Markdown。
  * @param {string} filePath - 文件路径（相对工作区，用来匹配 `files` 和豁免表）。
  * @param {string} content - 文件全文。
- * @param {readonly object[]} [rules] - 规则列表，缺省用 {@link DEFAULT_RULES}。
+ * @param {readonly object[] | { rules: readonly object[] }} [rules] - 规则列表，也可以是
+ *   `loadConfig()` 的返回值（只读它的 `rules`）；缺省用 {@link DEFAULT_RULES}。
  * @returns {{ rule: string, line: number, text: string, suggestedPath: string, level: 'block' | 'warn' }[]} 违规项。
  */
 export function checkPlacement(filePath, content, rules = DEFAULT_RULES) {
   if (typeof filePath !== 'string' || filePath.length === 0) return []
   if (typeof content !== 'string') return []
-  if (!Array.isArray(rules)) return []
 
+  const list = resolveRules(rules)
   const normalized = filePath.replace(/\\/g, '/')
   if (!normalized.toLowerCase().endsWith('.md')) return []
   if (isExempt(normalized)) return []
 
   const findings = []
-  for (const rule of rules) {
+  for (const rule of list) {
     if (rule === null || typeof rule !== 'object') continue
     if (!Array.isArray(rule.files) || !pathMatches(rule.files, filePath)) continue
     if (rule.type === 'line') findings.push(...checkLineRule(rule, content))
