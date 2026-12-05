@@ -32,10 +32,10 @@ import { apply } from '../lib/index.js'
 // ── emptyLedger ───────────────────────────────────────────────
 
 test('emptyLedger：只留目标 / 约束 / 日志三样，没有任务格', () => {
-  const ledger = emptyLedger('demo')
+  const ledger = emptyLedger('deep_one')
 
   assert.equal(ledger.version, LEDGER_VERSION)
-  assert.equal(ledger.project, 'demo')
+  assert.equal(ledger.project, 'deep_one')
   assert.equal(ledger.objective, '')
   assert.deepEqual(ledger.constraints, [])
   assert.deepEqual(ledger.log, [])
@@ -319,7 +319,7 @@ test('renderBrief：空账本返回空串，别占系统提示', () => {
 })
 
 test('renderBrief：给目标、不能碰的东西和最近发生了什么', () => {
-  const ledger = emptyLedger('demo')
+  const ledger = emptyLedger('deep_one')
   ledger.objective = '维护飞鱼港'
   ledger.constraints = ['只移动不删除', '不动 nodeLinker']
   ledger.log = [

@@ -1,0 +1,54 @@
+{
+  "name": "dsh-html-fence",
+  "version": "1.1.0",
+  "type": "module",
+  "description": "让对话里的 ```html 代码块直接渲染成可交互的小网页（滑块 / 进度条 / 图表 / 动画都在里面）",
+  "main": "index.js",
+  "scripts": {
+    "test": "node --test --test-isolation=none tests/*.test.mjs"
+  },
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "cordis.patch.yml",
+    "README.md",
+    "CHANGELOG.md",
+    "LICENSE"
+  ],
+  "license": "MIT",
+  "author": "FlyingPureGRoach",
+  "keywords": [
+    "dsh",
+    "dsh-plugin",
+    "visualization",
+    "html"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/FlyingPureGRoach/feiyugang.git",
+    "directory": "packages/dsh-html-fence"
+  },
+  "homepage": "https://github.com/FlyingPureGRoach/feiyugang/tree/main/packages/dsh-html-fence",
+  "bugs": {
+    "url": "https://github.com/FlyingPureGRoach/feiyugang/issues"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-conversation"
+      ]
+    }
+  }
+}

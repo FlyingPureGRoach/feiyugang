@@ -47,6 +47,7 @@ import {
 import { CONFIG_FILE_NAME, loadConfig } from './doc-placement-config.js'
 import { checkTurnDocs } from './doc-placement-hook.js'
 import { measureDocs, renderDocLengthNotice } from './doc-length.js'
+import { checkVersionDuty, renderDutyNotice, touchedPackages } from './duty-check.js'
 import { carryFrom, fingerprintFiles } from './fingerprint.js'
 
 import {
@@ -497,6 +498,65 @@ async function gate(payload, settings, states, ledgers, log, ctx) {
     return result.nudge
   }
 
+  /**
+   * 收工对账：这一轮改了自维护包，就核对版本号三处跟没跟上。
+   *
+   * **只提醒、不打回。** 漏改一处交接不会让代码变坏，拦下来只会逼人删内容。
+   * 同一个「包@版本」在同一会话里只提醒一次 —— 提醒第二次就成了噪音。
+   */
+  function queueVersionDuty() {
+    const packages = touchedPackages(changedFiles)
+    if (packages.length === 0) return
+    const projectRoot = projectPathOf(ctx, agent)
+    if (projectRoot.length === 0) return
+
+    // 两份工作区级文件读一次就够，不必每个包读一遍。
+    let handoff = ''
+    let ledgerText = ''
+    try {
+      handoff = readFileSync(join(projectRoot, '交接.md'), 'utf8')
+    } catch {
+      // 没有交接.md 就是空串，对账时会被点名 —— 那正是该提醒的事。
+    }
+    try {
+      ledgerText = readFileSync(join(projectRoot, 'ledger.json'), 'utf8')
+    } catch {
+      // 同上。
+    }
+
+    if (!(state.dutyNoticed instanceof Set)) state.dutyNoticed = new Set()
+    const texts = []
+    for (const name of packages) {
+      const dir = join(projectRoot, 'dsh_plugins', name)
+      let packageJson = ''
+      try {
+        packageJson = readFileSync(join(dir, 'package.json'), 'utf8')
+      } catch {
+        continue
+      }
+      let changelog = ''
+      try {
+        changelog = readFileSync(join(dir, 'CHANGELOG.md'), 'utf8')
+      } catch {
+        // 缺 CHANGELOG 会被点名，不要因为读不到就跳过整个包。
+      }
+      const result = checkVersionDuty({ packageJson, changelog, handoff, ledger: ledgerText })
+      // 没有版本号的目录（比如只有测试）不参与对账。
+      if (result.version.length === 0) continue
+      const key = `${name}@${result.version}`
+      if (state.dutyNoticed.has(key)) continue
+      const text = renderDutyNotice(result, name)
+      if (text === null) continue
+      state.dutyNoticed.add(key)
+      texts.push(text)
+    }
+    if (texts.length === 0) return
+    for (const text of texts) {
+      state.notices.push(createNoticeMessage(text, '版本对账', 'turn-gate-duty'))
+    }
+    log('info', '版本对账提醒已排队', { turn, packages })
+  }
+
   const verdict = decide({
     claim,
     verified,
@@ -519,6 +579,13 @@ async function gate(payload, settings, states, ledgers, log, ctx) {
       agent.steer(createSteerMessage(docProblem, `turn ${turn} 文档写错位置`))
       log('info', '文档写错位置，已打回', { turn, files: changedFiles })
       return
+    }
+    // 版本号对账：只往下一步塞一句提醒，不改 verdict、不打回。
+    // 整个闭包包在 try 里 —— 对账是锦上添花，绝不能因为它把判定搞崩。
+    try {
+      queueVersionDuty()
+    } catch (error) {
+      log('warn', '版本对账出错，跳过', { turn, error: String(error?.message ?? error) })
     }
     return
   }

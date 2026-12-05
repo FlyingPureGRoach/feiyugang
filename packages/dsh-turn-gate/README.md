@@ -60,6 +60,24 @@
 
 `mode` 三选一：`off` 不查、`warn` 只记日志、`block` 打回（默认）。配置写坏了不会瘫，也不会悄悄退化成「什么都不查」—— 退回默认并在日志里留一条告警。
 
+## 版本对账（1.7.0 起）—— 提醒，不是闸门
+
+改过 `dsh_plugins` 下某个包的回合，收尾时自动核对三处：
+
+| 查什么 | 为什么 |
+|---|---|
+| 包自己的 `CHANGELOG.md` 有没有这一版那一段 | 这是「这一版改了什么」的现场，缺了等于没记 |
+| 工作区 `交接.md` 有没有提到这个版本号 | 没跟上就是「文档说旧的、实际是新的」 |
+| `ledger.json` 有没有这个版本的记录 | 机器读的那份，缺了以后复盘就断了 |
+
+**它不改 verdict、不打回。** 漏改一处交接不会让代码变坏，拦下来只会逼人删内容 —— 这件事在 1.6.0 的 CHANGELOG 里已经写过一遍，这里是同一套取舍。提醒只往下一步塞一句话，同一个「包@版本」在同一会话里只提醒一次，第二次就是噪音。
+
+不查的东西也有理由：测试数要跑测试才知道，代价太大；`V1.1.0.md` 是「按批改」的快照，本来就不跟着每次改动走。
+
+**账本能认三种形状**（1.7.1 修）：裸数组、`{ records: [] }`、以及本项目 `ledger.json` 的 `{ log: [] }`。记录里没有 `version` / `to` 字段时，认 `what` 文本里的「升到 X」—— `tools\bump.cjs` 追的就是 `{ kind: 'change', what: 'dsh-turn-gate 升到 1.7.0' }` 这种。1.7.0 上线时只认 `records` 与 `version` 字段，真机一跑六个包全误报「缺账本」，这就是 1.7.1 的来源。
+
+判定逻辑在 `lib/duty-check.js`（纯函数），接线在 `lib/index.js` 的 `queueVersionDuty()`。
+
 ## 配置项
 
 写在 `cordis.patch.yml` 的 `config:` 下，或者 profile 里挂载时给的配置块。
@@ -192,26 +210,38 @@
 ```
 dsh-turn-gate/
 ├── lib/
-│   ├── index.js        胶水：订阅事件、记账、轮次收尾时裁决、steer
-│   ├── judge.js        纯逻辑：词表、验证判定、去重键、decide。零 import，可单独 node 跑
-│   ├── fingerprint.js  产物指纹：给文件算 sha256，「验的是哪一版」靠它
-│   ├── ledger.js       项目维护日志：读写、1.x 迁移、简报渲染
-│   ├── doc-placement.js         第四道闸的判定：R1 抓流水、R2 抓操作细节。纯函数
-│   ├── doc-placement-config.js  规则外置读取：坏配置退回默认并留告警
-│   └── doc-placement-hook.js    接线层：把改过的 md 读进来交给判定，拼成打回话
+│   ├── index.js                    胶水：订阅事件、记账、轮次收尾时裁决、steer
+│   ├── judge.js                    判定门面：decide + renderNudge + 全部 re-export
+│   ├── judge-config.js             默认配置与 normalizeConfig
+│   ├── judge-claims.js             「在宣称做完了」的词表与判定
+│   ├── judge-commands.js           工具调用与命令行的强弱判定
+│   ├── judge-files.js              本回合动了哪些文件、读过哪些文件
+│   ├── judge-evidence.js           状态推断 + 证据记录拼装
+│   ├── fingerprint.js              产物指纹：给文件算 sha256，「验的是哪一版」靠它
+│   ├── ledger.js                   项目维护日志：读写、1.x 迁移、简报渲染
+│   ├── tracking.js                 会话状态表、事件观察、会话 id 解析
+│   ├── records.js                  证据落盘与读回、跨会话并发
+│   ├── diagnostics.js              打回话术的拼装、告警、简报注入
+│   ├── doc-placement.js            第四道闸的判定：R1 抓流水、R2 抓操作细节。纯函数
+│   ├── doc-placement-config.js     规则外置读取：坏配置退回默认并留告警
+│   ├── doc-placement-hook.js       接线层：把改过的 md 读进来交给判定，拼成打回话
+│   ├── doc-length.js               新会话开张报两份必备文件的字符数
+│   └── duty-check.js               收工对版本号三处（提醒，不打回）
 ├── tests/
-│   ├── judge.test.mjs      node:test，词表边界 + 假 ctx 跑通整条链路
-│   ├── evidence.test.mjs   node:test，证据记录：挑文件、分档、去重、真写盘
-│   ├── target.test.mjs     node:test，验证对象对不对
-│   ├── ledger.test.mjs     node:test，维护日志 + 1.x 迁移 + 多会话并发
-│   ├── carry.test.mjs      node:test，指纹、跨回合沿用、过期提醒
-│   ├── resume.test.mjs     node:test，上轮未结算、跨重启标注
-│   ├── silent-failure.test.mjs      node:test，出错不许静默
-│   ├── records.test.mjs             node:test，证据记录读回
-│   ├── strong-verification.test.mjs node:test，强验证 / 弱验证分档
-│   ├── doc-placement.test.mjs        node:test，第四道闸的判定（正例 + 反例都放行）
-│   ├── doc-placement-config.test.mjs node:test，坏配置退回默认
-│   └── doc-placement-hook.test.mjs   node:test，接线层：读文件、拼打回话、整轮一票
+│   ├── judge.test.mjs               词表边界 + 假 ctx 跑通整条链路
+│   ├── evidence.test.mjs            证据记录：挑文件、分档、去重、真写盘
+│   ├── target.test.mjs              验证对象对不对
+│   ├── ledger.test.mjs              维护日志 + 1.x 迁移 + 多会话并发
+│   ├── carry.test.mjs               指纹、跨回合沿用、过期提醒
+│   ├── resume.test.mjs              上轮未结算、跨重启标注
+│   ├── silent-failure.test.mjs      出错不许静默
+│   ├── records.test.mjs             证据记录读回
+│   ├── strong-verification.test.mjs 强验证 / 弱验证分档
+│   ├── doc-placement.test.mjs       第四道闸的判定（正例 + 反例都放行）
+│   ├── doc-placement-config.test.mjs 坏配置退回默认
+│   ├── doc-placement-hook.test.mjs  接线层：读文件、拼打回话、整轮一票
+│   ├── doc-length.test.mjs          文档长度提醒的阈值与渲染
+│   └── duty-check.test.mjs          版本号对账：词边界、CHANGELOG 不认小节、坏账本不抛
 ├── cordis.patch.yml
 ├── README.md
 ├── CHANGELOG.md
@@ -236,7 +266,7 @@ $files = @(Get-ChildItem tests -Filter *.test.mjs | ForEach-Object { $_.FullName
 & $node --test --test-isolation=none $files
 ```
 
-**2026-12-05 实测：265 项全过**（十三个文件合计，0 失败）。
+**2026-12-05 实测：302 项全过**（十四个文件合计，0 失败）。
 `package.json` 的 `scripts.test` 就是这一行，在有完整权限的环境里 `pnpm test` 也行。
 
 **2. 看证据文件（真跑起来之后）**

@@ -1,6 +1,6 @@
 {
   "name": "dsh-turn-gate",
-  "version": "1.6.0",
+  "version": "1.7.1",
   "type": "module",
   "description": "完成门禁：说了完成却没验证，回合收尾时当场打回；每轮记一行证据（带产物指纹）；读到项目维护日志就每轮把目标与规矩注入进来。",
   "keywords": [
@@ -27,7 +27,7 @@
     "CHANGELOG.md"
   ],
   "scripts": {
-    "test": "node --test --test-isolation=none tests/judge.test.mjs tests/evidence.test.mjs tests/target.test.mjs tests/ledger.test.mjs tests/carry.test.mjs tests/resume.test.mjs tests/silent-failure.test.mjs tests/records.test.mjs tests/strong-verification.test.mjs tests/doc-placement.test.mjs tests/doc-placement-config.test.mjs tests/doc-placement-hook.test.mjs tests/doc-length.test.mjs"
+    "test": "node --test --test-isolation=none tests/duty-check.test.mjs tests/judge.test.mjs tests/evidence.test.mjs tests/target.test.mjs tests/ledger.test.mjs tests/carry.test.mjs tests/resume.test.mjs tests/silent-failure.test.mjs tests/records.test.mjs tests/strong-verification.test.mjs tests/doc-placement.test.mjs tests/doc-placement-config.test.mjs tests/doc-placement-hook.test.mjs tests/doc-length.test.mjs"
   },
   "peerDependencies": {
     "@deepseek-ai/cordis": "^4.0.1"
