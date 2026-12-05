@@ -14,7 +14,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -25,6 +25,7 @@ import {
   deriveStatus,
 } from '../lib/judge.js'
 import { apply } from '../lib/index.js'
+import { CONTENT_HASH_MAX_BYTES } from '../lib/judge-evidence.js'
 
 test('collectChangedFiles: 认得 write 的 file_path', () => {
   const files = collectChangedFiles([
@@ -506,4 +507,108 @@ test('链路：同一条命令先成后败，留下的是最后一次的结果',
   assert.equal(record.verifications.length, 1)
   assert.equal(record.verifications[0].ok, false, '最后一次是失败，就该记失败')
   assert.equal(record.verifications[0].count, 2)
+})
+
+// ——— 内容指纹（2026-12-05 加）———
+//
+// 旧的 `artifacts[].sha256` 已经有了，为什么还要这一层：那个字段是调用方按 utf8
+// 文本算的、不限大小；这一层在**记录层**补，按原始字节算、带 2MB 上限。要挡的是
+// 「改一个字但字节数不变」和「mtime 被工具保留」—— 光看 size + mtime 的指纹，这两种都骗得过去。
+
+/** 建一个临时目录，测完连目录一起清（测试失败也清，靠 t.after）。 */
+function scratchDir(t) {
+  const dir = join(tmpdir(), `turn-gate-content-${randomUUID()}`)
+  mkdirSync(dir, { recursive: true })
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  return dir
+}
+
+/** 把文件当作一条产物指纹喂给 buildEvidenceRecord，取回补过字段的那条。 */
+function recordArtifact(filePath) {
+  const record = buildEvidenceRecord({
+    turn: 1,
+    artifacts: [{ path: filePath, sha256: 'deadbeef' }],
+  })
+  assert.equal(record.artifacts.length, 1, 'path / sha256 合法的条目不该被过滤掉')
+  return record.artifacts[0]
+}
+
+test('内容指纹：内容相同 → 哈希相同', t => {
+  const dir = scratchDir(t)
+  const first = join(dir, 'first.js')
+  const second = join(dir, 'second.js')
+  writeFileSync(first, 'export const answer = 42\n')
+  writeFileSync(second, 'export const answer = 42\n')
+
+  const a = recordArtifact(first)
+  const b = recordArtifact(second)
+  assert.match(a.contentHash, /^[0-9a-f]{64}$/, '应该是 64 位十六进制 sha256')
+  assert.equal(a.contentHash, b.contentHash, '同一份内容、不同文件名，指纹该一样')
+})
+
+test('内容指纹：改内容 → 哈希变', t => {
+  const file = join(scratchDir(t), 'value.js')
+  writeFileSync(file, 'export const answer = 42\n')
+  const before = recordArtifact(file).contentHash
+
+  writeFileSync(file, 'export const answer = 43\n')
+  const after = recordArtifact(file).contentHash
+  assert.notEqual(before, after, '内容变了，指纹必须跟着变')
+})
+
+test('内容指纹：字节数不变、只改一个字 → 哈希也得变（size + mtime 的漏洞）', t => {
+  const file = join(scratchDir(t), 'same-size.js')
+  const one = 'let value = 1\n'
+  const two = 'let value = 2\n'
+  assert.equal(Buffer.byteLength(one), Buffer.byteLength(two), '这条测试要的就是「大小一样」')
+
+  writeFileSync(file, one)
+  const before = recordArtifact(file).contentHash
+  writeFileSync(file, two)
+  const after = recordArtifact(file).contentHash
+  assert.notEqual(before, after, '改一个字但字节数不变，内容哈希得认出来')
+})
+
+test('内容指纹：文件读不到时不抛，退化成 null', t => {
+  const missing = join(scratchDir(t), 'not-there.js')
+  let artifact
+  assert.doesNotThrow(() => {
+    artifact = recordArtifact(missing)
+  }, '收尾路径上抛错会把整回合的记账一起弄没')
+  assert.equal(artifact.contentHash, null)
+  assert.equal(artifact.contentReason, 'unreadable')
+  assert.equal(artifact.sha256, 'deadbeef', '旧字段不能被新逻辑弄丢')
+})
+
+test('内容指纹：超过上限的大文件退回「大小 + mtime」，不读内容', t => {
+  const file = join(scratchDir(t), 'bundle.js')
+  writeFileSync(file, 'x'.repeat(CONTENT_HASH_MAX_BYTES + 1))
+
+  const artifact = recordArtifact(file)
+  assert.equal(artifact.contentHash, null, '大文件不算哈希，免得拖慢回合收尾')
+  assert.equal(artifact.contentReason, 'too-large')
+  assert.equal(artifact.contentSize, CONTENT_HASH_MAX_BYTES + 1, '至少要留下大小')
+  assert.equal(typeof artifact.contentMtimeMs, 'number', '再留下 mtime，凑成弱凭据')
+})
+
+test('内容指纹：旧证据行没有这个字段也读得通，非代码文件不白读盘（向后兼容）', t => {
+  const dir = scratchDir(t)
+  const missing = join(dir, 'old.js')
+  // 旧 jsonl 的条目只有 path + sha256。`deriveStatus` 压根不看 artifacts，这里把
+  // 「读旧数据不崩、旧字段不丢」钉住。
+  const old = {
+    changedFiles: [missing],
+    verifications: [{ tool: 'pwsh', ok: true, strength: 'strong' }],
+    artifacts: [{ path: missing, sha256: 'abc123' }],
+  }
+  assert.equal(deriveStatus(old), 'PASS')
+
+  const record = buildEvidenceRecord(old)
+  assert.equal(record.artifacts[0].sha256, 'abc123')
+  assert.equal(record.artifacts[0].contentHash, null, '盘上没有这份文件 → 留 null，不抛')
+  assert.equal(record.artifacts[0].contentReason, 'unreadable')
+
+  const doc = recordArtifact(join(dir, 'notes.md'))
+  assert.equal('contentHash' in doc, false, '.md 不参与内容指纹，别为它读盘')
+  assert.equal(doc.sha256, 'deadbeef')
 })
