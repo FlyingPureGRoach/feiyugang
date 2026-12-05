@@ -54,11 +54,23 @@
 ```json
 {
   "mode": "block",
-  "rules": [ /* 省略则用内置那两条；给了就整组替换 */ ]
+  "rules": [
+    { "id": "R1", "type": "line", "files": ["交接.md", "AGENT.md"] },
+    { "id": "R3", "type": "detail", "files": ["#root-md"], "minLines": 6, "level": "warn" }
+  ]
 }
 ```
 
 `mode` 三选一：`off` 不查、`warn` 只记日志、`block` 打回（默认）。配置写坏了不会瘫，也不会悄悄退化成「什么都不查」—— 退回默认并在日志里留一条告警。
+
+`files` 认三种写法：文件名（`交接.md`）、目录（`knowledge-trees/`）、`#root-md`（根目录任意 md，README / CHANGELOG 这类社区约定文件除外）。**`rules` 是整组替换，不跟内置合并** —— 要么用它、要么用默认。
+
+**两个容易配出「静默失效」的地方，1.11.0 堵掉了**：
+
+- `files` 里混进非字符串（比如写成对象）—— 以前会拖到判定时才炸（`pattern.endsWith` 抛异常），现在加载时就丢掉该项并告警。
+- 只写了 `id` / `type` / `files` 的**最小规则** —— 现在按类型从内置规则继承 `verbs` / `excludes` / `minLines` / `suggestedPath`。不继承的话是「配上了、但永远不命中」，比报错难查得多。
+
+`lib/doc-placement.js` 是**纯函数**，不自己读文件；读配置是 `lib/index.js` 的事，它 `loadConfig()` 后把 `config.rules` 传进去。`checkPlacement()` 第三个参数两种都收：规则数组，或 `loadConfig()` 的返回值（取 `.rules`）。
 
 ## 版本对账（1.7.0 起）—— 提醒，不是闸门
 
@@ -77,6 +89,20 @@
 **账本能认三种形状**（1.7.1 修）：裸数组、`{ records: [] }`、以及本项目 `ledger.json` 的 `{ log: [] }`。记录里没有 `version` / `to` 字段时，认 `what` 文本里的「升到 X」—— `tools\bump.cjs` 追的就是 `{ kind: 'change', what: 'dsh-turn-gate 升到 1.7.0' }` 这种。1.7.0 上线时只认 `records` 与 `version` 字段，真机一跑六个包全误报「缺账本」，这就是 1.7.1 的来源。
 
 判定逻辑在 `lib/duty-check.js`（纯函数），接线在 `lib/index.js` 的 `queueVersionDuty()`。
+
+**对不上时给错误码**（1.11.0 起）。码表是 `lib/duty-check.js` 的模块级 `CODES`，顺序由 `CODE_ORDER` 数组写死（不靠对象遍历顺序）：
+
+| 码 | 哪里错了 | 怎么修 |
+|---|---|---|
+| `E1001` | 包 `CHANGELOG.md` 缺这一版的段落 | 顶部加一段 `## <版本> — <日期>` |
+| `E1002` | `交接.md` 没提这个版本号 | 在状态表或最近改动里写上这一版 |
+| `E1003` | `ledger.json` 里没有这一版的记录 | 跑 `tools\bump.cjs`，或手工追一条 `{ kind: 'change', what: '<包名> 升到 <版本>' }` |
+| `E1004` | `package.json` 的 `version` 不是 `x.y.z` | 改成三段数字，不带 `v`、不少段 |
+| `E1005` | `ledger.json` 读不出来或不是合法 JSON | 查是否被截断或有尾逗号 |
+| `E1006` | `交接.md` 读不到或不存在 | 确认它在项目根目录、文件名没写错 |
+| `E1007` | 包目录下没有 `CHANGELOG.md` 文件 | 建一个，把当前版本写成第一段 |
+
+**「空串 = 文件不在」和「有内容但没跟上」是分开报的**：调用方读文件失败传的是空串 —— CHANGELOG 空报 `E1007`、有内容缺段报 `E1001`；账本空或坏 JSON 报 `E1005`、合法但没记录才报 `E1003`。`E1004` 一命中就只报它，不拿坏版本号去比后面三处。
 
 ## 配置项
 
@@ -258,7 +284,7 @@ dsh-turn-gate/
 `node:crypto` 与同目录 `./judge.js`，所以改判定规则时不必起 DSH：
 
 ```powershell
-$node = "E:\DeepSeek_haenrss_1\resources\runtime\primary-runtime\dependencies\node\bin\node.exe"
+$node = "<DSH 安装目录>\resources\runtime\primary-runtime\dependencies\node\bin\node.exe"
 # 别自己手列文件 —— 漏一个就等于那个文件从来没跑过（1.5.0 修的就是这个坑）
 $files = @(Get-ChildItem tests -Filter *.test.mjs | ForEach-Object { $_.FullName })
 
@@ -266,7 +292,7 @@ $files = @(Get-ChildItem tests -Filter *.test.mjs | ForEach-Object { $_.FullName
 & $node --test --test-isolation=none $files
 ```
 
-**2026-12-05 实测：302 项全过**（十四个文件合计，0 失败）。
+**2026-12-05 实测：345 项全过**（十八个文件合计，0 失败）。
 `package.json` 的 `scripts.test` 就是这一行，在有完整权限的环境里 `pnpm test` 也行。
 
 **2. 看证据文件（真跑起来之后）**

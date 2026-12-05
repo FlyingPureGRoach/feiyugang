@@ -567,7 +567,9 @@ function createLedgerHarness(config, cwd) {
     },
   }
 
-  apply(ctx, { recordEvidence: false, dryRun: true, evidencePath, debugPath, ...config })
+  // 2026-12-05：这里的用例测的是「提醒怎么进 pre-step」，不是干跑行为。
+  // `dryRun: true` 现在一条提醒都不注入（见 lib/index.js），所以必须开真拦。
+  apply(ctx, { recordEvidence: false, dryRun: false, evidencePath, debugPath, ...config })
   handlers.get('agent/created')?.({ agent, source: 'startup' })
 
   return {
@@ -904,4 +906,28 @@ test('链路：主人手写过原因的那条，不会被自动记录吞掉', as
   assert.equal(onDisk.log.length, 2)
   assert.equal(onDisk.log[0].why, '因为要改甲', '手写那条必须原样留着')
   assert.deepEqual(onDisk.log[1].files, ['a.js'])
+})
+
+test('干跑时一条提醒都不注入：pre-step 返回的消息里没有 turn-gate 的东西', async () => {
+  const root = tempDir()
+  try {
+    // 有账本、会排队简报 —— 但干跑时这条简报不该进上下文。
+    writeFileSync(
+      join(root, 'ledger.json'),
+      JSON.stringify({ version: 1, project: 'demo', objective: '把甲改好', constraints: [], log: [] }),
+      'utf8',
+    )
+    const harness = createLedgerHarness(
+      { recordEvidence: false, ledger: true, dryRun: true },
+      root,
+    )
+
+    harness.emit({ type: 'turn/start', data: { turn: 1 } })
+    const decision = await harness.preStep(1, [{ id: 'u1' }])
+
+    assert.equal(decision.kind, 'enter', '干跑不影响这一轮正常进入')
+    assert.deepEqual(decision.messages, [{ id: 'u1' }], '干跑不该往这一步塞任何提醒')
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
 })

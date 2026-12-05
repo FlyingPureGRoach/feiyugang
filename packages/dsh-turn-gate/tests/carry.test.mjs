@@ -70,7 +70,8 @@ function createHarness(root, config = {}) {
     evidencePath: join(root, 'evidence.jsonl'),
     // 落盘日志也落在临时目录：不传就会被算成真机 `~/.dsh/turn-gate-debug.log`。
     debugPath: join(root, 'debug.log'),
-    dryRun: true,
+    // 干跑模式下 pre-step 一条提醒都不注入（2026-12-05），这里测的正是注入，得开真拦。
+    dryRun: false,
     ledger: false,
     ...config,
   })

@@ -84,7 +84,8 @@ function buildHost(options) {
 
   apply(ctx, {
     enabled: true,
-    dryRun: true,
+    // 干跑模式下 pre-step 一条提醒都不注入（2026-12-05），这里测的正是注入，得开真拦。
+    dryRun: false,
     recordEvidence: false,
     ledger: false,
     ledgerFile: 'ledger.json',

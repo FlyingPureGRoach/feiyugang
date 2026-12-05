@@ -83,7 +83,7 @@ test('R2：四行以上围栏块里的绝对路径要被抓出来', () => {
     '# 项目',
     '',
     '```powershell',
-    "$node = 'E:\\DeepSeek_haenrss_1\\runtime\\node.exe'",
+    "$node = 'C:\\apps\\dsh\\runtime\\node.exe'",
     '& $node --version',
     '& $node tools\\x.mjs',
     'Write-Host done',
@@ -123,8 +123,8 @@ test('R2：四空格缩进块里的绝对路径要放行', () => {
   const content = [
     '铺好项目：',
     '',
-    "    & 'E:\\DeepSeek_haenrss_1\\runtime\\node.exe' tools\\new-workspace.mjs x",
-    "    & 'E:\\DeepSeek_haenrss_1\\runtime\\node.exe' tools\\new-workspace.mjs y",
+    "    & 'C:\\apps\\dsh\\runtime\\node.exe' tools\\new-workspace.mjs x",
+    "    & 'C:\\apps\\dsh\\runtime\\node.exe' tools\\new-workspace.mjs y",
     '',
   ].join('\n')
   assert.deepEqual(checkPlacement('AGENT.md', content), [])
@@ -132,7 +132,7 @@ test('R2：四空格缩进块里的绝对路径要放行', () => {
 
 // 1.13 R2 不解析行内反引号：引述一段路径不是「跟着敲的操作细节」。
 test('R2：行内反引号里的绝对路径要放行', () => {
-  const content = '那台机器上 node 在 `E:\\DeepSeek_haenrss_1\\runtime\\node.exe` 这里。\n'
+  const content = '那台机器上 node 在 `C:\\apps\\dsh\\runtime\\node.exe` 这里。\n'
   assert.deepEqual(checkPlacement('AGENT.md', content), [])
 })
 
@@ -148,7 +148,7 @@ test('R2：根目录 README 里写排查步骤要放行', () => {
     '## 排查',
     '',
     '```powershell',
-    "$node = 'E:\\DeepSeek_haenrss_1\\runtime\\node.exe'",
+    "$node = 'C:\\apps\\dsh\\runtime\\node.exe'",
     '& $node --version',
     '& $node tools\\check.mjs',
     'Write-Host done',

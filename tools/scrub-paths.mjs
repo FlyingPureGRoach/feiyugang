@@ -45,6 +45,21 @@ const WORKSPACE_TO = opt('workspace-to', 'E:\\work\\demo')
 const WRITE = has('write')
 const VERBOSE = has('verbose')
 
+/**
+ * DSH 的安装目录（比如 `E:\某个DSH安装目录`）。
+ *
+ * 它跟工作区是平级的，`dirname(WORKSPACE)` 盖不到它 —— 测试里写死「本机 node 在哪」
+ * 这种路径就漏出去了。默认从 `process.execPath` 推（跑这个脚本的 node 就装在 DSH 里）：
+ * 取盘符 + 第一级目录。装到别处就用 `--dsh-root` 指定，或写进 `scrub-paths.local.json`。
+ */
+const DSH_ROOT = (() => {
+  const explicit = opt('dsh-root', '')
+  if (explicit) return explicit
+  const parts = process.execPath.split(path.sep)
+  return parts.length > 2 ? parts[0] + path.sep + parts[1] : ''
+})()
+const DSH_ROOT_TO = opt('dsh-root-to', 'C:\\apps\\dsh')
+
 /** 一个真实路径的全部变体：单反斜杠、双反斜杠、正斜杠、全大写、全小写。 */
 function variants(real, neutral) {
   if (!real || real.length < 6) return []
@@ -66,6 +81,7 @@ const MAP = [
   ...variants(WORKSPACE, WORKSPACE_TO),
   ...variants(path.dirname(WORKSPACE), path.dirname(WORKSPACE_TO)),
   ...variants(HOME, HOME_TO),
+  ...variants(DSH_ROOT, DSH_ROOT_TO),
 ]
 
 const LOCAL = path.join(HERE, 'scrub-paths.local.json')

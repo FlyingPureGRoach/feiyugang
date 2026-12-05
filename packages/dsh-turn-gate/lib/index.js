@@ -286,6 +286,20 @@ export function apply(ctx, config) {
     if (decision.kind !== 'enter') return decision
     if (state === undefined || state.notices.length === 0) return decision
 
+    // 2026-12-05：干跑期间一条提醒都不注入。主人原话「干跑不要往里塞话，你就直接告诉我」——
+    // 干跑本来就是看它会拦什么，旁边还挂三条提醒等于噪声 + 白花上下文。
+    // 提醒内容仍记 debug 日志，想看「本来会说什么」去翻 turn-gate-debug.log。
+    if (settings.dryRun) {
+      const dropped = state.notices.slice()
+      state.notices.length = 0
+      try {
+        log('debug', `dryRun：${dropped.length} 条提醒不注入`, { notices: dropped.map(item => item.summary) })
+      } catch {
+        // 日志器坏了不该影响这一轮。
+      }
+      return decision
+    }
+
     // 队列是「取走之后才丢」的：先把内容拷出来，注入真成了再清。
     const queued = state.notices.slice()
     state.notices.length = 0

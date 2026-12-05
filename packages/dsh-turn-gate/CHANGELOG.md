@@ -1,5 +1,167 @@
 # 变更记录
 
+## 1.11.0 — 2026-12-05
+
+**三个 agent 并行改的三件互不相干的事。** 317 → **345 条**。
+
+这一版是拿 `git worktree` 试「三个 agent 同时改能不能不打架」：一人一个工作树、一人一个分支、一人一张文件白名单，各自 commit，最后由人 review 后合并。**结果是 822 行插入 / 36 行删除，没有一个文件被两边同时改，合并零冲突。** 顺便验证了一件事：**写死的文件白名单比「你们注意别冲突」管用**。
+
+### 一、文档归属规则外置成可配置 JSON（`lib/doc-placement.js` + `lib/doc-placement-config.js`）
+
+`checkPlacement(filePath, content, rules)` 的第三个参数现在两种都收：**规则数组**，或 **`loadConfig()` 的返回值**（取它的 `.rules`）。完全不传仍走内置 `DEFAULT_RULES`，显式传 `null` / 坏数组仍返回空数组——原有测试钉着这条，没改。
+
+`normalizeConfig` 多了一步收拾，这三个漏洞以前会让配置**静默失效**：
+
+- `files` 里的非字符串项直接丢掉并告警。以前这种 JSON 会拖到判定时才炸（`pattern.endsWith` 抛异常）。
+- `level` 只认 `block` / `warn`，其余退回默认。
+- 最小规则（只写 `id` / `type` / `files`）**按类型从内置规则继承** `verbs` / `excludes` / `minLines` / `suggestedPath`。不继承的话是「配上了、但永远不命中」——比报错更难查。
+
+外部配置长这样：
+
+```json
+{
+  "mode": "block",
+  "rules": [
+    { "id": "R1", "type": "line", "files": ["交接.md", "AGENT.md"] },
+    { "id": "R3", "type": "detail", "files": ["#root-md"], "minLines": 6, "level": "warn" }
+  ]
+}
+```
+
+`files` 认文件名、目录（`knowledge-trees/`）、`#root-md`（根目录任意 md，README / CHANGELOG 这类社区约定文件除外）。**`rules` 是整组替换，不跟内置合并**——要么用它、要么用默认，别猜。
+
+`doc-placement.js` 仍是纯函数，**没有**自己读文件：读了可测性就搭进去了。读配置是 `index.js` 的事，它本来就已经 `loadConfig()` 并把 `config.rules` 传下来。
+
+### 二、收工对账的错误码表补到 7 个（`lib/duty-check.js`）
+
+原来只有 `E1001`–`E1003` 三个码散在 `renderDutyNotice` 的字符串里。现在抽成模块级 `CODES` 表 + `CODE_ORDER` 数组（**顺序写死成数组，不靠对象遍历顺序**），`renderDutyNotice` 从表里取文案。
+
+| 码 | 哪里错了 |
+|---|---|
+| `E1001` | 包 `CHANGELOG.md` 缺这一版的段落 |
+| `E1002` | `交接.md` 没提这个版本号 |
+| `E1003` | `ledger.json` 里没有这一版的记录 |
+| `E1004` | `package.json` 的 `version` 不是 `x.y.z` |
+| `E1005` | `ledger.json` 读不出来或不是合法 JSON |
+| `E1006` | `交接.md` 读不到或不存在 |
+| `E1007` | 包目录下没有 `CHANGELOG.md` 文件 |
+
+**一个判断值得记**：调用方读文件失败传的是空串，所以「空串 = 文件不在」和「有内容但没跟上」必须分开报——CHANGELOG 空报 `E1007`、有内容缺段报 `E1001`；账本空或坏 JSON 报 `E1005`、合法但没记录才报 `E1003`。`E1004` 一命中就**只报它**，不拿坏版本号去比后面三处。
+
+`checkVersionDuty` 多返回一个 `codes`，原来的 `missing` / `checked` 形状没动，所以 `index.js` 一行不用改。
+
+### 三、证据记录层加独立内容哈希（`lib/judge-evidence.js`）
+
+**先纠一个前提**：`lib/fingerprint.js` 早就在用 `sha256` 算 `artifacts[].sha256` 了，不是只有大小 + mtime。这次加的是**记录层自己的一道**，两者互补——前者服务「跨回合沿用」判定，后者保证证据行本身能证明「这一版到底是哪一版」。
+
+`contentFingerprint(filePath)`：`statSync` 先看大小，**≤ 2MB** 就按**原始字节**（不是 utf8）算 sha256。选按字节是因为二进制产物（`.wasm` 之类叫了代码扩展名的）不会因解码丢字节而撞哈希。
+
+上限 2MB 的理由：这是每回合收尾都跑的路径，小文件几毫秒无感；再大就读几十 MB 拖慢收尾，门禁一慢人就想关它。超限不读内容，退成 `{ contentHash: null, contentReason: 'too-large', contentSize, contentMtimeMs }`——至少还是 size + mtime 的弱凭据。
+
+**向后兼容**：只在原有 `{ path, sha256 }` 上**追加** `contentHash` / `contentReason`，不改旧字段、不原地改入参；读不到（删了 / 没权限 / 是目录）返 `contentHash: null` + `contentReason: 'unreadable'`，**绝不抛**——收尾路径上抛错会把整回合的判定与记账一起弄没。
+
+### 验证
+
+```
+全量（18 个测试文件）  ℹ tests 345 / pass 345 / fail 0   exit=0
+四个改动的 lib        node --check 全 exit=0
+真实文件复扫          137 个 markdown，0 处命中（默认行为没变）
+```
+
+**没验的**：三个改动都没上真机跑过端到端（没重启）。`dutyRecordWindow`（原打算在 1.10.0 做的「对账窗口外置」）**这一版没做**，只做了错误码表。
+
+## 1.9.0 — 2026-12-05
+
+**干跑时一条提醒都不注入。** 315 → **316 条**。
+
+主人原话：「干跑不要往里塞话，你就直接告诉我。」之前 `dryRun: true` 只挡住打回（`verdict === 'log-only'` 时只记日志），但 `agent/pre-step` 该注入的照注入——账本简报、文档长度、证据过期、版本对账四条一条不少。干跑本来就是看它会拦什么，旁边挂四条提醒等于噪声，还白花上下文。
+
+### 改了什么
+
+`lib/index.js` 的 `agent/pre-step` 里，`state.notices` 非空时先看 `settings.dryRun`：
+
+```js
+if (settings.dryRun) {
+  const dropped = state.notices.slice()
+  state.notices.length = 0
+  try {
+    log('debug', `dryRun：${dropped.length} 条提醒不注入`, { notices: dropped.map(item => item.summary) })
+  } catch {
+    // 日志器坏了不该影响这一轮。
+  }
+  return decision
+}
+```
+
+**提醒内容仍记 `debug` 日志**——想知道「本来会说什么」去翻 `turn-gate-debug.log`，只是不再塞给模型。
+
+### 测试跟着改（必须一起改）
+
+四条用例测的是「提醒怎么进 pre-step」，它们的 harness 默认 `dryRun: true`，现在一条都收不到：
+
+- `tests/ledger.test.mjs` 的 `createLedgerHarness`（三条链路用例）
+- `tests/carry.test.mjs` 的 `createHarness`（内容变了没重验）
+- `tests/resume.test.mjs`、`tests/silent-failure.test.mjs` 的 `apply` 配置
+
+四处都改成 `dryRun: false` 并写清原因——**测注入机制不等于测干跑行为**。改之前先跑了一遍看到 5 挂，才确认这不是「顺手改测试」，而是语义变更。
+
+新增 1 条守门用例：`干跑时一条提醒都不注入：pre-step 返回的消息里没有 turn-gate 的东西`——有账本、会排队简报，但 `dryRun: true` 时 `decision.messages` 必须还是原样的 `[{ id: 'u1' }]`。
+
+### 没做什么
+
+- 没改打回逻辑本身（`dryRun` 下 `log-only` 的行为不变）。
+- 没动 `inject` 路径——那套 12-03 起就没人用了。
+
+## 1.8.0 — 2026-12-05
+
+**补齐 `specs\评审-12-03.md` 第 81 行列的四类测试里的三类。** 302 → **315 条**。
+这一版**没动运行代码**，只加测试 —— 12-03 诊断的三处 P0 早已修好，缺的一直是「有人盯着它们别被删掉」。
+
+### 一、`tests/link.test.mjs` —— 链接期冒烟（4 条）
+
+十二个测试文件全都 `import` 具体模块（`judge.js` / `ledger.js` / `records.js`），
+从来没人验证过「宿主按 `package.json` 的 `main` 去解析，能不能真拿到东西」。
+
+```js
+const mod = await import(pathToFileURL(join(ROOT, 'lib', 'index.js')).href)
+assert.deepEqual(Object.keys(mod).filter(k => k !== 'default').sort(),
+                 ['Config', 'apply', 'inject', 'name'])
+```
+
+跑完 23ms。它挡四种事故：导出了但没提供（名字拼错 / 忘了 `export`）、删了某个导出忘了改调用方、
+`main` 指向不存在的文件、`cordis.patch.yml` 里把 `name` 写成子路径。
+
+**`dsh-light-tool` 做不了这件事**：它 `import` 了 `@deepseek-ai/dsh-tools` 与
+`dsh-typert-protocol`，那两个包只存在于 DSH 主程序的 asar 里，磁盘上找不到；
+profile 用 `link:` 挂包，Node 会 realpath 回 E 盘往上找 `node_modules`，
+永远爬不回 C 盘的 profile。所以那边退化成静态读源码。
+
+### 二、`tests/no-events.test.mjs` —— 治 observe 静默丢事件（5 条）
+
+11-28 真丢过一整个回合的事件：当时 `observe` 遇到不认识的 `type` 直接
+`return undefined`，调用方无从区分「这条事件正常」和「这条事件我不认识」。
+1.4.11 修了（`default` 分支把 type 名返回出去，调用方只对 `tool/*`、`turn/*`、`assistant/*`
+三类报 warn）。这个文件锁住三条底线：
+
+- **畸形输入绝不抛** —— 它跑在 `session/event` 监听器里，抛一次就丢一条事件。喂
+  `null` / `undefined` / `'tool/call'` / `{type: 42}` / `{type:'tool/call', data: null}`
+  十几种垃圾，一条都不许炸。
+- **畸形输入绝不污染状态** —— 半个 `tool/call` 不能把 `state.calls` 塞进垃圾。
+- **不认识的 type 必须把名字交出来** —— `tool/call.v2` 返回 `'tool/call.v2'`，认识的返回 `undefined`。
+
+### 三、`tests/contract.test.mjs` —— 宿主 payload 改形必须出声（4 条）
+
+`gate()` 开头三处告警（缺 `agent`、`turn` 不是数字、没有 `session`）是 12-03 诊断的 P0-3：
+静默 `return` 会让「门禁没生效」和「门禁判成没事」长得一模一样。
+
+**为什么静态读源码而不是真调 `gate()`**：它是 `index.js` 的模块私有函数，不导出；
+为测试导出一个内部函数要改运行代码、跟着升版本重启，代价比这几条断言大。
+静态断言挡不住「逻辑写错」，但挡得住「把告警删了」—— 那才是这类事故的真正形态。
+
+顺带锁了 waterfall 的规矩：`pre-step` 里 `await next()` 只能出现一次，且**不许在 try 块里**
+（抛错时再调一次就是二次调用）。
+
+
 ## 1.7.1 — 2026-12-05
 
 **修一个自己没测出来的错：1.7.0 的收工对账认不出真实的 `ledger.json`。**
