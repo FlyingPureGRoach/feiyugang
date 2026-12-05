@@ -46,6 +46,7 @@ import {
 
 import { CONFIG_FILE_NAME, loadConfig } from './doc-placement-config.js'
 import { checkTurnDocs } from './doc-placement-hook.js'
+import { measureDocs, renderDocLengthNotice } from './doc-length.js'
 import { carryFrom, fingerprintFiles } from './fingerprint.js'
 
 import {
@@ -129,6 +130,38 @@ function dshHomeDir() {
   return raw.length > 0 ? raw : join(homedir(), '.dsh')
 }
 
+/**
+ * 新会话开张时，把两份必备文件现在多长排进提醒队列。
+ *
+ * 只数不说话：读不到就不提。真正的判断「东西放错位置没有」归 `doc-placement.js`，
+ * 这里只负责让模型每天看见那几个数字在涨。
+ * @param {object} agent - 刚建好的 agent。
+ * @param {object} ctx - 插件上下文（要 `workingDirectory`）。
+ * @param {ReturnType<typeof normalizeConfig>} settings - 规范化后的配置。
+ * @param {WeakMap} states - 会话状态表。
+ * @param {(level: string, message: string, extra?: object) => void} log - 日志。
+ * @returns {void}
+ */
+function queueDocLengthNotice(agent, ctx, settings, states, log) {
+  const state = stateFor(states, agent.session)
+  // 同一个会话可能被 created 多次（重连、热更新），只报一次，免得开头堆三句一样的。
+  if (state.docLengthNoticed === true) return
+  const cwd = ctx?.workingDirectory?.get?.(agent?.session)
+  if (typeof cwd !== 'string' || cwd.length === 0) {
+    log('debug', '拿不到会话目录，本会话不做文档长度提醒')
+    return
+  }
+  const measured = measureDocs(cwd, path => readFileSync(path, 'utf8'))
+  const text = renderDocLengthNotice(measured, settings.docLengthLimit)
+  if (text === null) {
+    log('debug', `会话目录 ${cwd} 下没有 AGENT.md / 交接.md，不提醒`)
+    return
+  }
+  state.docLengthNoticed = true
+  state.notices.push(createNoticeMessage(text, '文档长度体检', 'turn-gate-doclen'))
+  log('info', '文档长度提醒已排队', { at: cwd, measured })
+}
+
 export function apply(ctx, config) {
   const settings = normalizeConfig(config)
   // 默认落点按当前用户算 —— 原来写死了 `C:\Users\user\...`，换台机器就写不动，
@@ -179,6 +212,9 @@ export function apply(ctx, config) {
       const agent = payload?.agent
       if (agent === undefined || agent === null) return
       if (settings.ledger) rememberLedger(agent.session, settings, ledgers, ctx, log)
+
+      // 新会话开张：报一句这两份文件现在多长。提醒不是闸门 —— 不拦写入、不打回回合。
+      if (settings.docLengthNotice) queueDocLengthNotice(agent, ctx, settings, states, log)
 
       // 上一轮开了头却没正常收尾（多半是重启把它砸断了）：说出来，别静默。
       // 标记先读不删 —— 等提醒真进了 pre-step 再删，否则注入失败就永久丢了。

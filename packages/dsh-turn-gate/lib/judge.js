@@ -29,6 +29,15 @@ export const DEFAULT_CONFIG = Object.freeze({
   ledger: true,
   /** 账本文件名。会从会话目录开始一路往上找。 */
   ledgerFile: 'ledger.json',
+  /**
+   * 新会话开张时说一句「这两份文件现在多长」。
+   *
+   * 提醒不是闸门：它不拦写入、不打回回合。文件长起来是一点点长的，等到读不动
+   * 才出手就晚了 —— 开场报一次数字，比事后判一次长度便宜得多。
+   */
+  docLengthNotice: true,
+  /** 超过这个字符数就点名「该拆了」。0 或负数按 {@link DEFAULT_CONFIG} 的默认值算。 */
+  docLengthLimit: 8000,
 })
 
 /** 宣称完成的词。含「好了」这类口语；注意「好了」不会命中「好啦」。 */
@@ -735,7 +744,7 @@ export function deriveStatus(input) {
  * 记录是**事实**，状态是**推断**；分开看。写盘后能回答「那天我说完成的时候，
  * 到底改了什么、跑了什么、结果被我算成了哪一档」。
  *
- * 为什么每条都要带 `session`：证据文件 `<DSH_HOME>/turn-gate.jsonl` 是
+ * 为什么每条都要带 `session`：证据文件 `C:\Users\user\.dsh\turn-gate.jsonl` 是
  * **所有会话共用**的，而 turn 号每个会话都从 1 数起。2026-12-01 的审计发现文件里混着
  * 别的会话的记录（两条 `turn=1`，一条改了 3 个文件、一条改了 17 个），按轮次做统计
  * 迟早张冠李戴。会话 id 由调用方（`lib/index.js` 的 `gate()`）取 `Session#id` 传进来。
@@ -832,6 +841,16 @@ export function normalizeConfig(value) {
     debugPath: rawDebug.length > 0 ? rawDebug : DEFAULT_CONFIG.debugPath,
     ledger: input.ledger === undefined ? DEFAULT_CONFIG.ledger : Boolean(input.ledger),
     ledgerFile: rawLedgerFile.length > 0 ? rawLedgerFile : DEFAULT_CONFIG.ledgerFile,
+    docLengthNotice: input.docLengthNotice === undefined
+      ? DEFAULT_CONFIG.docLengthNotice
+      : Boolean(input.docLengthNotice),
+    // 写坏了（0、负数、字符串、NaN）退回默认，不要变成「永远不提醒」——
+    // 一条提醒悄无声息地失效，比它误报一次难查得多。
+    docLengthLimit: typeof input.docLengthLimit === 'number'
+      && Number.isFinite(input.docLengthLimit)
+      && input.docLengthLimit > 0
+      ? input.docLengthLimit
+      : DEFAULT_CONFIG.docLengthLimit,
   }
 }
 

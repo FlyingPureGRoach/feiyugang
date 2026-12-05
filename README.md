@@ -16,7 +16,7 @@
 
 | 包 | 干什么 | 测试 |
 |---|---|---|
-| **[dsh-turn-gate](packages/dsh-turn-gate)** | 完成门禁 + 每轮证据 + 维护日志注入。**主推**，治长任务漂移 | 256 |
+| **[dsh-turn-gate](packages/dsh-turn-gate)** | 完成门禁 + 每轮证据 + 维护日志注入 + 文档归属核验 + 新会话报文档长度。**主推**，治长任务漂移 | 265 |
 | **[dsh-tool-scope](packages/dsh-tool-scope)** | 按会话目录把工具收窄成 code / doc / all 三档 | 112 |
 | **[dsh-bookkeeping](packages/dsh-bookkeeping)** | 对话式记账：记一笔、查月账、管预算 | 63 |
 | **[dsh-light-tool](packages/dsh-light-tool)** | DLT 工具链：每轮花费与余额、PDF·Word·Excel 读写、编译环境表、直接执行程序 | 31 |
