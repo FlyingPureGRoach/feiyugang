@@ -2,10 +2,14 @@
  * dsh-turn-gate —— 把事实推断成状态、拼成证据记录。
  *
  * 从 `judge.js` 拆出来（2026-12-05，878 行拆成 5 个子模块 + 门面）。
- * 拆的规矩没变：**只放纯函数与常量**，不 import cordis、不 import 裸包名、
- * 不 import node: 内置模块 —— 因此 `node --test` 能直接跑。
+ * 拆的规矩没变：**只放纯函数与常量**，不 import cordis、不 import 裸包名。
+ * 2026-12-05 唯一的例外：内容指纹必须读盘，所以 import `node:crypto` / `node:fs` ——
+ * 都是 node 内置，`node --test` 照样能直接跑，不引入任何外部依赖。
  * 外部要用的东西请从 `judge.js` 进，那里 re-export 了全部公开 API。
  */
+
+import { createHash } from 'node:crypto'
+import { readFileSync, statSync } from 'node:fs'
 
 import { CLAIM_MAX_CHARS, FILE_READING_TOOLS, isCodeFile } from './judge-files.js'
 
@@ -71,6 +75,71 @@ export function deriveStatus(input) {
 }
 
 /**
+ * 内容指纹的读取上限：超过 2MB 就不读内容，退回「大小 + 修改时间」。
+ *
+ * 取舍：证据是**每回合收尾**都要写的，读盘成本必须可控。2MB 以内全量 sha256
+ * 只要几毫秒，能挡住「改一个字、字节数不变」和「mtime 被工具保留」这两种骗法；
+ * 再大就宁可退回弱凭据（size + mtime）也不在收尾路径上读几十 MB —— 那会把
+ * 每回合都拖慢，而门禁一慢，人就会想关掉它，这比漏一次更糟。
+ */
+export const CONTENT_HASH_MAX_BYTES = 2 * 1024 * 1024
+
+/**
+ * 给一个文件算「内容指纹」（sha256，64 位小写十六进制）。
+ *
+ * 与既有 `artifacts[].sha256` 的关系：那个是调用方（`fingerprint.js`）按 utf8
+ * 文本算的，**不设上限**；这个是记录层自己补的，带大小上限、按原始字节算 ——
+ * 两者互补：前者用于跨回合沿用判定，后者保证证据行本身能证明「这一版到底是哪一版」。
+ *
+ * 读不到（已删、没权限、路径是目录）返回 `contentHash: null`，绝不抛 —— 收尾路径
+ * 上抛错会把整回合的判定与记账一起弄没，那才是更大的损失。
+ * @param {unknown} filePath - 文件路径。
+ * @returns {{ contentHash: string } | { contentHash: null, contentReason: 'unreadable' } | { contentHash: null, contentReason: 'too-large', contentSize: number, contentMtimeMs: number } | null} 指纹；`path` 不合法时返回 `null`。
+ */
+export function contentFingerprint(filePath) {
+  if (typeof filePath !== 'string' || filePath.length === 0) return null
+  let stats
+  try {
+    stats = statSync(filePath, { throwIfNoEntry: false })
+  } catch {
+    return { contentHash: null, contentReason: 'unreadable' }
+  }
+  if (stats === undefined || !stats.isFile()) {
+    return { contentHash: null, contentReason: 'unreadable' }
+  }
+  if (stats.size > CONTENT_HASH_MAX_BYTES) {
+    // 大文件退回弱凭据：这两个数正是旧指纹用的东西，至少还能看出「动没动过」。
+    return {
+      contentHash: null,
+      contentReason: 'too-large',
+      contentSize: stats.size,
+      contentMtimeMs: Math.round(stats.mtimeMs),
+    }
+  }
+  try {
+    // 按原始字节算，不按 utf8 解码：二进制产物（.wasm 之类叫代码扩展名的）也不会因
+    // 解码丢字节而算出同一个哈希。
+    return { contentHash: createHash('sha256').update(readFileSync(filePath)).digest('hex') }
+  } catch {
+    return { contentHash: null, contentReason: 'unreadable' }
+  }
+}
+
+/**
+ * 给一条产物指纹补上内容哈希。只对代码文件算 —— 文档改一个字不影响「代码能不能跑」，
+ * 没必要为它每回合读盘。调用方已经算过（带了 `contentHash`）就原样用，不重复读。
+ * @param {{ path: string, sha256: string }} item - 既有指纹。
+ * @returns {{ path: string, sha256: string, contentHash?: string | null }} 补过字段的新对象（不原地改入参）。
+ */
+function withContentFingerprint(item) {
+  if (typeof item.contentHash === 'string' || item.contentHash === null) return item
+  if (!isCodeFile(item.path)) return item
+  const fingerprint = contentFingerprint(item.path)
+  if (fingerprint === null) return item
+  return { ...item, ...fingerprint }
+}
+
+/**
  * 拼一条证据记录。
  *
  * 记录是**事实**，状态是**推断**；分开看。写盘后能回答「那天我说完成的时候，
@@ -87,7 +156,10 @@ export function deriveStatus(input) {
  * @param {string} [input.claim] - 模型宣称完成的那句话。
  * @param {string[]} [input.changedFiles] - 本回合改过的文件。
  * @param {{ tool?: string, ok?: boolean, summary?: string }[]} [input.verifications] - 验证调用。
- * @param {{ path: string, sha256: string }[]} [input.artifacts] - 被改产物的指纹。
+ * @param {{ path: string, sha256: string, contentHash?: string | null }[]} [input.artifacts] - 被改产物的指纹。
+ *   `contentHash` 是 2026-12-05 补的**内容指纹**：有它，就能识破「改一个字、字节数不变」和
+ *   「mtime 被工具保留」；为 `null` 表示读不到或文件过大（配 `contentReason`）。
+ *   旧记录里没有这个字段，读的时候当它不存在即可。
  * @param {number} [input.carriedFrom] - 沿用上一轮结论时的来源轮次。
  * @param {string} [input.project] - 项目目录。同一份证据文件会混着多个工作区，靠它区分。
  * @returns {{ at: string, turn: number, session: string, project: string, claim: string, changedFiles: string[], verifications: object[], status: string, artifacts: object[], carriedFrom?: number }} 记录。
@@ -107,6 +179,11 @@ export function buildEvidenceRecord(input) {
   const artifacts = Array.isArray(source.artifacts)
     ? source.artifacts.filter(item => item !== null && typeof item === 'object'
       && typeof item.path === 'string' && typeof item.sha256 === 'string')
+      // 内容哈希在**记录层**补，调用方（`fingerprint.js`）不用改：这样每个写证据行的
+      // 入口都会自动带上，不会出现「这个入口记得加、那个入口忘了」。
+      // 旧 jsonl 里的条目没有这个字段，重新构造时读不到文件就留 `contentHash: null`，
+      // 旧字段（path / sha256）原样保留 —— 向后兼容靠的就是「缺字段不算错」。
+      .map(withContentFingerprint)
     : []
   const carriedFrom = typeof source.carriedFrom === 'number' && Number.isFinite(source.carriedFrom)
     ? source.carriedFrom
