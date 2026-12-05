@@ -2,6 +2,8 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 
 import {
+  CODE_ORDER,
+  CODES,
   changelogHasVersion,
   checkVersionDuty,
   ledgerHasVersion,
@@ -186,8 +188,10 @@ test('没有版本号的包（比如只是个目录）不参与对账', () => {
 })
 
 test('输入全是垃圾也不抛', () => {
-  assert.deepEqual(checkVersionDuty(null), { version: '', missing: [], checked: [] })
-  assert.deepEqual(checkVersionDuty(undefined), { version: '', missing: [], checked: [] })
+  // 没有版本号就没有码可报，但四个字段照样齐全，调用方不必判 undefined。
+  const emptyResult = { version: '', missing: [], checked: [], codes: [] }
+  assert.deepEqual(checkVersionDuty(null), emptyResult)
+  assert.deepEqual(checkVersionDuty(undefined), emptyResult)
   assert.equal(checkVersionDuty({ packageJson: '{"version":"2.0.0"}' }).missing.length, 3)
 })
 
@@ -255,4 +259,178 @@ test('反例：dsh_plugins 目录本身被读成文件时不认', () => {
 test('输入不是数组就返回空', () => {
   assert.deepEqual(touchedPackages(null), [])
   assert.deepEqual(touchedPackages('x'), [])
+})
+
+// ---------------------------------------------------------------------------
+// 第八组：错误码表（E1001–E1007）
+//
+// 每个码一条命中用例。关键是把「文件不在」与「文件在但没跟上」分开：
+// 调用方读失败传空串，所以空串一律当「读不到」，不能混成「没这一版」。
+// ---------------------------------------------------------------------------
+
+/** 从对账结果里取码，方便逐条断言。 */
+function codesOf(result) {
+  return result.codes.map(item => item.code)
+}
+
+test('码表七个码齐全，每个都有「哪里错」和「怎么修」', () => {
+  const expected = ['E1001', 'E1002', 'E1003', 'E1004', 'E1005', 'E1006', 'E1007']
+  assert.deepEqual(CODE_ORDER, expected)
+  for (const code of expected) {
+    assert.ok(CODES[code], `${code} 应在表里`)
+    assert.equal(typeof CODES[code].what, 'string')
+    assert.equal(typeof CODES[code].fix, 'string')
+    assert.ok(CODES[code].what.length > 0, `${code} 要有 what`)
+    assert.ok(CODES[code].fix.length > 0, `${code} 要有 fix`)
+  }
+})
+
+test('E1001：CHANGELOG 在，但没有这一版那一段', () => {
+  const result = checkVersionDuty({
+    packageJson: PKG,
+    changelog: '## 1.5.2 — 2026-12-01\n\n- 上一版\n',
+    handoff: HANDOFF_OK,
+    ledger: LEDGER_OK,
+  })
+  assert.deepEqual(codesOf(result), ['E1001'])
+  assert.deepEqual(result.missing, ['CHANGELOG.md'])
+})
+
+test('E1002：交接.md 有内容，但没提这个版本', () => {
+  const result = checkVersionDuty({
+    packageJson: PKG,
+    changelog: CHANGELOG_OK,
+    handoff: '| dsh-turn-gate | **1.5.2** | 旧的 |',
+    ledger: LEDGER_OK,
+  })
+  assert.deepEqual(codesOf(result), ['E1002'])
+  assert.deepEqual(result.missing, ['交接.md'])
+})
+
+test('E1003：账本合法，但没有这一版', () => {
+  const result = checkVersionDuty({
+    packageJson: PKG,
+    changelog: CHANGELOG_OK,
+    handoff: HANDOFF_OK,
+    ledger: JSON.stringify([{ kind: 'change', what: 'dsh-turn-gate 升到 1.5.2' }]),
+  })
+  assert.deepEqual(codesOf(result), ['E1003'])
+  assert.deepEqual(result.missing, ['ledger.json'])
+})
+
+test('E1004：版本号不是 x.y.z，只报这一条', () => {
+  const result = checkVersionDuty({
+    packageJson: '{"name":"dsh-turn-gate","version":"1.6"}',
+    changelog: CHANGELOG_OK,
+    handoff: HANDOFF_OK,
+    ledger: LEDGER_OK,
+  })
+  assert.equal(result.version, '1.6')
+  assert.deepEqual(codesOf(result), ['E1004'])
+  // 版本号不可信，后面三处不再比，也就没有「没跟上」。
+  assert.deepEqual(result.missing, [])
+  assert.deepEqual(result.checked, [])
+})
+
+test('E1004：带 v 的 v1.6.0 也不算合法版本号', () => {
+  const result = checkVersionDuty({ packageJson: '{"version":"v1.6.0"}' })
+  assert.deepEqual(codesOf(result), ['E1004'])
+})
+
+test('E1005：ledger.json 读不到（空串）', () => {
+  const result = checkVersionDuty({
+    packageJson: PKG,
+    changelog: CHANGELOG_OK,
+    handoff: HANDOFF_OK,
+    ledger: '',
+  })
+  assert.deepEqual(codesOf(result), ['E1005'])
+  assert.deepEqual(result.missing, ['ledger.json'])
+})
+
+test('E1005：ledger.json 不是合法 JSON', () => {
+  const result = checkVersionDuty({
+    packageJson: PKG,
+    changelog: CHANGELOG_OK,
+    handoff: HANDOFF_OK,
+    ledger: '{ 坏掉的',
+  })
+  assert.deepEqual(codesOf(result), ['E1005'])
+})
+
+test('E1006：交接.md 读不到（空串）', () => {
+  const result = checkVersionDuty({
+    packageJson: PKG,
+    changelog: CHANGELOG_OK,
+    handoff: '',
+    ledger: LEDGER_OK,
+  })
+  assert.deepEqual(codesOf(result), ['E1006'])
+  assert.deepEqual(result.missing, ['交接.md'])
+})
+
+test('E1007：包目录下没有 CHANGELOG.md', () => {
+  const result = checkVersionDuty({
+    packageJson: PKG,
+    changelog: '',
+    handoff: HANDOFF_OK,
+    ledger: LEDGER_OK,
+  })
+  assert.deepEqual(codesOf(result), ['E1007'])
+  assert.deepEqual(result.missing, ['CHANGELOG.md'])
+  // 三处照样都算查过，不是「没查」。
+  assert.deepEqual(result.checked, ['CHANGELOG.md', '交接.md', 'ledger.json'])
+})
+
+test('多个码同时命中时全都报出来', () => {
+  const result = checkVersionDuty({
+    packageJson: PKG,
+    changelog: '## 1.5.2\n', // E1001
+    handoff: '| dsh-turn-gate | 1.5.2 |', // E1002
+    ledger: '{ 坏掉的', // E1005
+  })
+  assert.deepEqual(codesOf(result), ['E1001', 'E1002', 'E1005'])
+  assert.deepEqual(result.missing, ['CHANGELOG.md', '交接.md', 'ledger.json'])
+})
+
+test('码的顺序稳定，不随传入对象的键顺序变', () => {
+  const fields = {
+    packageJson: PKG,
+    changelog: '',
+    handoff: '',
+    ledger: '',
+  }
+  // 同一组值，键顺序倒过来 —— 报出来的码必须一模一样。
+  const reversed = {
+    ledger: fields.ledger,
+    handoff: fields.handoff,
+    changelog: fields.changelog,
+    packageJson: fields.packageJson,
+  }
+  const first = codesOf(checkVersionDuty(fields))
+  assert.deepEqual(first, ['E1005', 'E1006', 'E1007'])
+  assert.deepEqual(codesOf(checkVersionDuty(reversed)), first)
+})
+
+test('提醒文案从码表里取，逐码列出错在哪、怎么修', () => {
+  const result = checkVersionDuty({
+    packageJson: PKG,
+    changelog: CHANGELOG_OK,
+    handoff: '| dsh-turn-gate | 1.5.2 |',
+    ledger: LEDGER_OK,
+  })
+  const text = renderDutyNotice(result, 'dsh-turn-gate')
+  assert.match(text, /\[E1002\]/)
+  assert.ok(text.includes(CODES.E1002.what), '要带上表里的 what')
+  assert.ok(text.includes(CODES.E1002.fix), '要带上表里的 fix')
+  assert.doesNotMatch(text, /\[E1001\]/)
+})
+
+test('E1004 的提醒不硬套「还没跟上」那句', () => {
+  const result = checkVersionDuty({ packageJson: '{"version":"1.6"}' })
+  const text = renderDutyNotice(result, 'dsh-turn-gate')
+  assert.match(text, /\[版本对账\] dsh-turn-gate 的版本号「1\.6」不能直接用。/)
+  assert.match(text, /\[E1004\]/)
+  assert.match(text, /把 version 改成三段数字/)
+  assert.match(text, /先把这个版本号改对/)
 })
