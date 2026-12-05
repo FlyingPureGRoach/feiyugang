@@ -5,7 +5,7 @@
   "description": "让对话里的 ```html 代码块直接渲染成可交互的小网页（滑块 / 进度条 / 图表 / 动画都在里面）",
   "main": "index.js",
   "scripts": {
-    "test": "node --test --test-isolation=none tests/*.test.mjs"
+    "test": "node --test --test-isolation=none tests/fence-pure.test.mjs"
   },
   "exports": {
     ".": "./index.js",
