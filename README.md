@@ -16,7 +16,7 @@
 
 | 包 | 干什么 | 测试 |
 |---|---|---|
-| **[dsh-turn-gate](packages/dsh-turn-gate)** | 完成门禁 + 每轮证据 + 维护日志注入 + 文档归属核验 + 新会话报文档长度 + 收工对版本号。**主推**，治长任务漂移 | 302 |
+| **[dsh-turn-gate](packages/dsh-turn-gate)** | 完成门禁 + 每轮证据 + 维护日志注入 + 文档归属核验 + 新会话报文档长度 + 收工对版本号。**主推**，治长任务漂移 | 345 |
 | **[dsh-tool-scope](packages/dsh-tool-scope)** | 按会话目录把工具收窄成 code / doc / all 三档 | 112 |
 | **[dsh-html-fence](packages/dsh-html-fence)** | 把标了 `html` 的代码块渲染成沙箱里的活网页：图表、卡片、滑块都在对话里 | 33 |
 | **[dsh-bookkeeping](packages/dsh-bookkeeping)** | 对话式记账：记一笔、查月账、管预算 | 63 |
@@ -99,11 +99,11 @@ git clone --depth 1 https://github.com/FlyingPureGRoach/feiyugang.git
 六个包都是零构建的纯 JS，拉下来直接跑（需要 Node 22+）：
 
 ```bash
-node --test packages/dsh-turn-gate/tests/*.test.mjs
+node --test --test-isolation=none packages/dsh-turn-gate/tests/*.test.mjs
 node --test packages/dsh-tool-scope/tests/*.test.mjs
 node --test packages/dsh-html-fence/tests/*.test.mjs
 node --test packages/dsh-agent-md/tests/*.test.js
-node --test packages/dsh-light-tool/tests/*.test.mjs
+node --test --test-isolation=none packages/dsh-light-tool/tests/*.test.mjs
 ```
 
 `dsh-bookkeeping` 的测试要装依赖（`better-sqlite3`）：

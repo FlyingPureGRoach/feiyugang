@@ -5,7 +5,7 @@
 //
 // 必须放在 ancestors 里有 @deepseek-ai 与 dlt 的目录下运行（即 profile 目录）：
 //     cd <DSH_HOME>/profiles/<profile>        # 本机示例：cd %USERPROFILE%\.dsh\profiles\desktop
-//     node <本包真实路径>/tests/host.test.mjs  # 本机示例：node E:\work\demo\plugins\dsh-light-tool\tests\host.test.mjs
+//     node <本包真实路径>/tests/host.test.mjs  # 本机示例：node E:\work\demo\dsh_plugins\dsh-light-tool\tests\host.test.mjs
 // 原因是 ESM 按导入方的**真实路径**解析裸包名，而 dlt 的真实路径在 plugins 下，
 // 只有从 profile 里导入 dsh-light-tool 才能用上 junction。
 

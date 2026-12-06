@@ -2,9 +2,6 @@
 
 [![npm](https://img.shields.io/npm/v/dsh-light-tool.svg)](https://www.npmjs.com/package/dsh-light-tool) [![license](https://img.shields.io/npm/l/dsh-light-tool.svg)](LICENSE)
 
-> **来源**：fork 自 [LLYlab/DLT](https://github.com/LLYlab/DLT)，MIT 许可，版权归原作者（见 [`LICENSE`](LICENSE)）。
-> 本仓库这一份把依赖改成 peer，避免宿主包被 hoist 顶包；其余功能随上游。
-
 DSH（DeepSeek Harness）的**永久插件**。装一次，重启后常驻，出现在「设置 → 插件清单」。
 
 - npm：**`dsh-light-tool`** → <https://www.npmjs.com/package/dsh-light-tool>
@@ -85,7 +82,7 @@ dsh plugin --profile web add github:LLYlab/DLT
 
 ### 从源码挂载（本机开发用）
 
-源码：`E:\work\demo\plugins\dsh-light-tool`
+源码：`E:\work\demo\dsh_plugins\dsh-light-tool`
 挂载：给包建自己的 node_modules → junction 到 profile 的 node_modules → 在 patch 层插一行。
 
 > 下面三段是「从零重挂一次」的步骤。本机已经挂好了（profile 的 `package.json` 用 `link:` 直指源码），
@@ -95,7 +92,7 @@ dsh plugin --profile web add github:LLYlab/DLT
 # 按你的机器改这三行，其余照抄
 $dsh  = "$env:USERPROFILE\.dsh"                                   # DSH_HOME
 $prof = "$dsh\profiles\desktop"                                   # 运行中的 profile 目录
-$src  = 'E:\work\demo\plugins\dsh-light-tool'    # 这套源码放在哪
+$src  = 'E:\work\demo\dsh_plugins\dsh-light-tool'    # 这套源码放在哪
 ```
 
 **第 0 步（最容易漏）**：DSH 按 Node 规则从插件的**真实路径**解析裸包名，而真实路径在 `dsh_plugins\` 下，
@@ -255,7 +252,7 @@ node tests\client-load.test.mjs
 ```
 
 `node` 不在 PATH 上时，用 DSH 自带的那份：
-`node`。
+`C:\apps\dsh\resources\runtime\primary-runtime\dependencies\node\bin\node.exe`。
 
 **没装某套工具也能跑完**：测试会先问环境表「这台机器有没有 VS / Office」，
 没有就记 `[skip]` 并说明缺哪条路径，不算失败——`pass / fail / skip` 三个数一起看才算读懂了结果。
@@ -264,7 +261,7 @@ node tests\client-load.test.mjs
 **`node` 不在 PATH 上时**用 DSH 自带的那份：
 
 ```powershell
-$node = "node"
+$node = "C:\apps\dsh\resources\runtime\primary-runtime\dependencies\node\bin\node.exe"
 
 # 纯 Node、不起 Cordis、不需要子进程管道，随便哪个沙箱都能跑
 & $node tests\switch.test.mjs

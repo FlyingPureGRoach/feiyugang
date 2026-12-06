@@ -284,7 +284,7 @@ dsh-turn-gate/
 `node:crypto` 与同目录 `./judge.js`，所以改判定规则时不必起 DSH：
 
 ```powershell
-$node = "<DSH 安装目录>\resources\runtime\primary-runtime\dependencies\node\bin\node.exe"
+$node = "C:\apps\dsh\resources\runtime\primary-runtime\dependencies\node\bin\node.exe"
 # 别自己手列文件 —— 漏一个就等于那个文件从来没跑过（1.5.0 修的就是这个坑）
 $files = @(Get-ChildItem tests -Filter *.test.mjs | ForEach-Object { $_.FullName })
 

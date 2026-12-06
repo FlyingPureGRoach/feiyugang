@@ -1,5 +1,53 @@
 # Changelog
 
+## 1.0.6 — 2026-12-05
+
+**补上一直缺的两件：`scripts.test` 是空的、链接期没人看过。** 运行代码一行没改。
+
+### 一、`package.json` 补 `scripts.test`
+
+```json
+"test": "node --test --test-isolation=none tests/*.test.mjs"
+```
+
+原先这个字段**根本不存在**，所以 `pnpm test` 在这个包上是空跑 —— 七个测试文件写了却从没被一条命令串起来过。
+用 glob 而不是逐个列文件名：Windows 的 `cmd` 不展开通配符，但 Node 21+ 的 `--test`
+自己会展开带引号的 pattern，两边都对。
+
+### 二、`tests/link.test.mjs`（4 条）
+
+`dsh-turn-gate` 的同类文件是真 `import()` 入口、断言导出名齐全。**这个包做不到**：
+
+```js
+import z from '@deepseek-ai/schemastery'
+import { TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
+import { defineTool } from '@deepseek-ai/dsh-tools'
+```
+
+后两个被打进 DSH 主程序的 asar、磁盘上根本没有；第一个只在 profile 的 `node_modules` 里。
+profile 用 `link:` 挂本包，Node 会 realpath 回 E 盘再往上找 `node_modules`，
+永远爬不回 C 盘的 profile ⇒ `import()` 必报 `ERR_MODULE_NOT_FOUND`。
+（三个依赖在 `package.json` 里都是 optional 的 peer，方向没错，是运行环境的形状决定了解析不到。）
+
+所以退而求其次、静态读源码。挡得住评审列的两类 —— 「导出了但没提供」「删了导出忘改调用方」；
+挡不住求值期的 `ReferenceError`，那要靠真跑。
+
+1. `export { ... }` 行里 `Config` / `apply` / `inject` / `name` 一个不缺，且有 `export default {`
+2. `function apply(...)` 存在，且体内真的调了 `service.applyRuntime()`
+3. `package.json` 的 `main` 与每个 `exports` 目标都指向真实存在的文件
+4. `cordis.patch.yml` 里 `name` 是裸包名、与 `package.json` 的 `name` 一致
+
+第 4 条写的时候踩了一次：这个包的 patch 写的是 `name: 'dsh-light-tool'`（**带单引号**），
+turn-gate 那个不带。YAML 两种都合法，正则 `/name:\s*(\S+)/` 会把引号吃进来 —— 断言先红了，加一行
+`replace(/^['"]|['"]$/g, '')` 才对。两个包都补了这行。
+
+### 三、`tests/host.test.mjs` 移进 `tests/manual/`
+
+那个文件 20011 字节，是上游写来验「宿主真加载这个插件」的，**同样 import 那三个包，从磁盘跑不了**。
+它一直躺在那儿、谁 `pnpm test` 都会撞上。移到 `tests/manual/`（只移动、不删除），
+glob 不再匹配它，要手工跑时路径还在。
+
+
 ## 1.0.5 — 2026-12-03
 
 **撤回 1.0.4 的公共底座接入。** 底座三个小件（找家目录 8 行、写日志 12 行、报错降级 8 行）
