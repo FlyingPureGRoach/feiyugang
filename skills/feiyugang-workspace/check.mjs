@@ -38,6 +38,20 @@ for (const [name, why] of REQUIRED) {
   if (!ok) missing++
 }
 
+// 版本库：第三个必有。它回答「这轮到底改了哪些文件」——工具调用看得见，命令行改的看不见
+const gitDir = join(target, '.git')
+const hasGit = existsSync(gitDir)
+const hasIgnore = existsSync(join(target, '.gitignore'))
+if (hasGit) {
+  console.log(`  ✓ ${'.git/'.padEnd(13)} 版本库 —— 命令行改的文件也看得见、改坏了能回滚`)
+  if (!hasIgnore) {
+    console.log('  ⚠ 有 .git/ 但没有 .gitignore —— 赶紧补，不然 git status 全是噪音')
+  }
+} else {
+  console.log(`  ✗ ${'.git/'.padEnd(13)} 缺 —— 先写 .gitignore 再 git init --initial-branch=main`)
+  missing++
+}
+
 // 社区惯用的是复数 AGENTS.md，但插件只认单数
 const wrongName = join(target, 'AGENTS.md')
 if (existsSync(wrongName) && !existsSync(join(target, 'AGENT.md'))) {

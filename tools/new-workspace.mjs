@@ -4,8 +4,8 @@
  *
  *   node tools\new-workspace.mjs "E:\work\my-project" --preset code
  *
- * 铺四样：AGENT.md（项目规矩）、任务树.md（进度载体）、.gitignore（可选）、
- * tool-scope.json 里的一条档位记录（这个才是脚本真正的价值 —— 不加就得进去重弹一次窗）。
+ * 铺六样：AGENT.md（项目规矩）、交接.md（进度与待办）、任务树.md（进度载体）、.gitignore、
+ * git 版本库（含首次提交）、tool-scope.json 里的一条档位记录（这个才是脚本真正的价值 —— 不加就得进去重弹一次窗）。
  *
  * 设计上的三个取舍：
  *   1. **不照抄 deep_one 的 AGENT.md**。那份全是「profile 在哪、插件怎么挂」，
@@ -15,6 +15,7 @@
  *      与其让整条命令挂掉，不如把「你手敲这句就行」写清楚。
  */
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
 import { homedir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -140,6 +141,31 @@ __pycache__/
 .venv/
 `
 
+// ── 三·五、交接.md ───────────────────────────────────
+// 标准里交接.md 是必有的（冷启动第二份）。空工区也得有它，否则刚铺完体检就红。
+const handoffMd = `# 交接
+
+> 现在做到哪、下一步干什么。**每次收工更新这里。**
+
+## 现在做到哪
+
+（刚开张，还没开始。填一句「这个项目要解决什么」再动手。）
+
+## 下一步
+
+1. （填第一件要做的事）
+
+## 待办
+
+| # | 事 | 状态 |
+|---|---|---|
+| 1 | （填一件具体的、当天能做完的事） | 待做 |
+
+## 最近踩的坑
+
+（一条一行。同类坑攒到三条以上，就拆进 \`knowledge-trees/\`，这里只留一行指针。）
+`
+
 // ── 四、档位记录 ─────────────────────────────────────
 function rememberPreset(dirPath, presetId) {
   let store = { version: 1, dirs: {} }
@@ -160,6 +186,7 @@ function rememberPreset(dirPath, presetId) {
 const wrote = []
 for (const [file, content] of [
   ['AGENT.md', agentMd],
+  ['交接.md', handoffMd],
   ['任务树.md', treeMd],
   ['.gitignore', gitignore],
 ]) {
@@ -174,6 +201,35 @@ for (const [file, content] of [
 
 console.log(`铺好了：${target}`)
 for (const f of wrote) console.log(`  + ${f}`)
+
+// ── 版本库 ──────────────────────────────────────────
+// 顺序不能反：.gitignore 必须先落盘，否则第一次 status 会列出 node_modules 这类噪音。
+// git 不在 PATH 或目标已是 git 仓（或它在别的仓里）时安静跳过，绝不让整条命令挂掉。
+function initRepo() {
+  const gitDir = join(target, '.git')
+  if (existsSync(gitDir)) return '已有版本库，跳过'
+  try {
+    execFileSync('git', ['init', '--initial-branch=main', '--quiet'], { cwd: target, stdio: 'pipe' })
+  } catch (error) {
+    const code = error?.code ?? error?.message
+    return `跳过（调不到 git：${code}）。手敲：cd "${target}" && git init --initial-branch=main`
+  }
+  try {
+    execFileSync('git', ['add', '-A'], { cwd: target, stdio: 'pipe' })
+    execFileSync(
+      'git',
+      ['-c', 'user.name=workspace-setup', '-c', 'user.email=workspace-setup@localhost',
+        'commit', '--quiet', '-m', '初始工作区骨架'],
+      { cwd: target, stdio: 'pipe' },
+    )
+    return '已建仓并做了首次提交'
+  } catch (error) {
+    const code = error?.code ?? error?.message
+    return `已建仓，但首次提交没成（${code}）。手敲：cd "${target}" && git add -A && git commit -m 初始工作区骨架`
+  }
+}
+
+console.log(`  + .git/ ${initRepo()}`)
 
 if (preset !== null) {
   try {
