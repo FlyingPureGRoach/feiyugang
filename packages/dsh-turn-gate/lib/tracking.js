@@ -6,7 +6,6 @@
  * 不用在 1112 行里翻。
  */
 import { SHELL_TOOL_NAMES, classifyVerification, isVerificationCall, looksLikeShellWrite, verificationKey } from './judge.js'
-import { commandTextOf } from './judge-commands.js'
 import { describeCall } from './statements.js'
 
 /**
@@ -248,20 +247,21 @@ export function settleCall(state, data, settings) {
   }
   // 观测层：记下这条命令的原文、拆开的语句、宿主给的整条结果。失败也记 ——
   // 「跑了但报错」同样是证据，正是「没验成」的那一半。判定层不读这里。
+  // 参数原样交给 describeCall：它内部用 extractCommand 统一拆 JSON 字符串，
+  // 取不到命令就记 commandState=unknown，不把入参 JSON 冒充命令。
   const callArgs = pending !== null && typeof pending === 'object' ? pending.args : undefined
   if (toolName.length > 0 && callId.length > 0
     && (SHELL_TOOL_NAMES.includes(toolName) || toolName === 'dlt_build')) {
-    const described = describeCall({
+    state.transcript.push(describeCall({
       callId,
       tool: toolName,
       startedAt: pending !== null && typeof pending === 'object' && typeof pending.startedAt === 'number'
         ? pending.startedAt
         : null,
-      command: commandTextOf(callArgs),
+      args: callArgs,
       content: message?.content,
       isError: failed,
-    })
-    if (described !== null) state.transcript.push(described)
+    }))
   }
   if (failed) return
   state.tools.add(recorded)

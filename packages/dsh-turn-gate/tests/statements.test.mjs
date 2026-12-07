@@ -18,6 +18,7 @@ import {
   redactCommand,
   splitStatements,
 } from '../lib/statements.js'
+import { classifyVerification, commandTextOf, extractCommand } from '../lib/judge-commands.js'
 
 test('splitStatements: 按 && 拆成两条', () => {
   assert.deepEqual(splitStatements('npm test && npm run build'), ['npm test', 'npm run build'])
@@ -76,7 +77,7 @@ test('describeCall: 超长命令截到 500 字符并标 truncated（截断在 de
   const call = describeCall({
     callId: 'c-long',
     tool: 'pwsh',
-    command: `npm test ${'x'.repeat(600)}`,
+    args: { command: `npm test ${'x'.repeat(600)}` },
     content: [],
     isError: false,
   })
@@ -134,31 +135,144 @@ test('describeCall: 命令原文、是否截断、拆句、宿主结果都对得
     callId: 'call-1',
     tool: 'pwsh',
     startedAt: 1000,
-    command: 'npm test && npm run build',
+    args: { command: 'npm test && npm run build' },
     content: [{ type: 'text', text: 'ok\n\n[exit code: 1]' }],
     isError: false,
   })
   assert.equal(call.callId, 'call-1')
   assert.equal(call.tool, 'pwsh')
+  assert.equal(call.commandState, 'ok')
   assert.equal(call.command, 'npm test && npm run build')
   assert.equal(call.truncated, false)
   assert.equal(call.statements.length, 2)
   assert.deepEqual(call.hostResult, { isError: false, exitCode: 1, marker: '[exit code: 1]' })
 })
 
-test('describeCall: 空命令返回 null —— 不往证据里塞空壳', () => {
-  assert.equal(describeCall({ callId: 'x', tool: 'pwsh', command: '' }), null)
-  assert.equal(describeCall({ callId: 'x', tool: 'pwsh' }), null)
-})
-
-test('describeCall: 命令行带密钥时入库前已打码', () => {
+test('describeCall: JSON 字符串参数 —— 取顶层 command，不把整段 JSON 当命令（1.12.1 修复）', () => {
   const call = describeCall({
-    callId: 'call-secret',
+    callId: 'call-json',
     tool: 'pwsh',
-    command: 'curl -H "Authorization: Bearer sk-abcdef123456" https://x',
-    content: [{ type: 'text', text: 'ok' }],
+    args: '{"command":"node --test tests/a.test.mjs","description":"跑测试","timeoutMs":120000}',
+    content: [{ type: 'text', text: 'pass' }],
     isError: false,
   })
+  assert.equal(call.commandState, 'ok')
+  assert.equal(call.command, 'node --test tests/a.test.mjs')
+  assert.equal(call.truncated, false)
+  assert.equal(call.statements.length, 1)
+  assert.equal(call.statements[0].text, 'node --test tests/a.test.mjs')
+})
+
+test('describeCall: JSON 字符串里的 && 正常拆成两条语句', () => {
+  const call = describeCall({
+    callId: 'call-json2',
+    tool: 'pwsh',
+    args: '{"command":"npm test && npm run build"}',
+    content: [],
+    isError: false,
+  })
+  assert.equal(call.command, 'npm test && npm run build')
+  assert.equal(call.statements.length, 2)
+})
+
+test('describeCall: JSON 解析失败 / 没有 command —— 显式 unknown，不拿整段 JSON 冒充命令', () => {
+  const broken = describeCall({
+    callId: 'call-broken',
+    tool: 'pwsh',
+    args: '{"command": "node --test"',
+    content: [],
+    isError: false,
+  })
+  assert.equal(broken.commandState, 'unknown')
+  assert.equal(broken.command, null)
+  assert.deepEqual(broken.statements, [])
+
+  const noCommand = describeCall({
+    callId: 'call-no-command',
+    tool: 'pwsh',
+    args: '{"foo":"bar"}',
+    content: [],
+    isError: false,
+  })
+  assert.equal(noCommand.commandState, 'missing')
+  assert.equal(noCommand.command, null)
+  assert.deepEqual(noCommand.statements, [])
+})
+
+test('describeCall: 嵌套对象里的 command 不被提取（不递归搜）', () => {
+  const call = describeCall({
+    callId: 'call-nested',
+    tool: 'pwsh',
+    args: { params: { command: 'node --test' } },
+    content: [],
+    isError: false,
+  })
+  assert.equal(call.command, null)
+  assert.deepEqual(call.statements, [])
+})
+
+test('describeCall: 普通命令字符串原样进证据', () => {
+  const call = describeCall({
+    callId: 'call-plain',
+    tool: 'pwsh',
+    args: 'node --test tests/a.test.mjs',
+    content: [],
+    isError: false,
+  })
+  assert.equal(call.commandState, 'ok')
+  assert.equal(call.command, 'node --test tests/a.test.mjs')
+})
+
+test('describeCall: JSON 字符串里的密钥入库前已打码', () => {
+  const call = describeCall({
+    callId: 'call-secret-json',
+    tool: 'pwsh',
+    args: '{"command":"curl -H \\"Authorization: Bearer sk-abcdef123456\\" https://x"}',
+    content: [],
+    isError: false,
+  })
+  assert.equal(call.commandState, 'ok')
   assert.ok(!call.command.includes('sk-abcdef123456'))
   assert.ok(call.command.includes('<redacted>'))
+})
+
+test('观测层与判定层用同一份规范化结果（同一个 JSON 字符串）', () => {
+  const json = '{"command":"node --test tests/a.test.mjs"}'
+  assert.equal(commandTextOf(json), 'node --test tests/a.test.mjs')
+  assert.deepEqual(extractCommand(json), { command: 'node --test tests/a.test.mjs', state: 'ok' })
+  assert.equal(classifyVerification('pwsh', json), 'strong')
+  assert.equal(classifyVerification('pwsh', '{"command":"Get-ChildItem"}'), 'readonly')
+  assert.equal(classifyVerification('pwsh', '{"command":"node -e \\"process.exit(0)\\""}'), 'weak')
+  // 半截 JSON 不许当命令去匹配强 token —— 宁可判 weak，也不许假 strong。
+  assert.equal(classifyVerification('pwsh', '{"command": "node --test"'), 'weak')
+})
+
+test('extractCommand: dlt_run 的 program + args 仍能拼出命令（修 JSON 不退化）', () => {
+  assert.deepEqual(extractCommand({ program: 'cl', args: ['/nologo'] }), {
+    command: 'cl /nologo',
+    state: 'ok',
+  })
+  assert.deepEqual(extractCommand('{"program":"cmake","args":["--build","."]}'), {
+    command: 'cmake --build .',
+    state: 'ok',
+  })
+})
+
+test('extractCommand: command 存在但不是非空字符串 → unknown', () => {
+  assert.deepEqual(extractCommand({ command: 42 }), { command: '', state: 'unknown' })
+  assert.deepEqual(extractCommand({ command: '   ' }), { command: '', state: 'unknown' })
+})
+
+test('describeCall: 失败调用照样进 transcript，hostResult.isError 如实记录', () => {
+  const call = describeCall({
+    callId: 'call-failed',
+    tool: 'pwsh',
+    args: '{"command":"node --test tests/broken.test.mjs"}',
+    content: [{ type: 'text', text: 'boom\n\n[exit code: 1]' }],
+    isError: true,
+  })
+  assert.equal(call.commandState, 'ok')
+  assert.equal(call.command, 'node --test tests/broken.test.mjs')
+  assert.equal(call.statements.length, 1)
+  assert.deepEqual(call.hostResult, { isError: true, exitCode: 1, marker: '[exit code: 1]' })
 })

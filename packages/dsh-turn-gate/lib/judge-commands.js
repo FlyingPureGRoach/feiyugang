@@ -87,18 +87,43 @@ export const SHELL_TOOL_NAMES = Object.freeze([
 ])
 
 /**
- * 从工具参数里抠出「命令长什么样」。
+ * 从工具参数里取命令原文，并说明「到底取到没有」。
  *
- * 三种来源：`pwsh` 的 `command`、`dlt_run` 的 `program` + `args`、以及别的工具
- * 可能带的 `cmd` / `script` / `target`。抠不出来返回空串，调用方按「看不清」处理。
+ * **2026-12-07 的教训**：宿主真实传给 `tool/call` 的 `arguments` 是 JSON **字符串**
+ * （`{"command":"..."}`），不是对象。1.12.1 之前 `commandTextOf` 对字符串原样返回，
+ * 于是证据里 `command` 存成了整个入参 JSON，语句也就拆成了一条「整段 JSON」。
+ * 判定层同样拿着这团 JSON 做子串匹配 —— strong 是碰巧命中的，只读判断会失真。
+ *
+ * 规则（只认顶层字段，不递归搜嵌套的 `command`）：
+ * - 普通命令字符串（不以 `{` / `[` 开头）：原样返回 `ok`；
+ * - JSON 字符串：解析成功再按对象处理；解析失败 / 解析结果不是对象：`unknown`，
+ *   **绝不把这段 JSON 当命令去匹配**；
+ * - 对象：顶层 `command` 是非空字符串就是 `ok`；`command` 存在但不是非空字符串
+ *   （数字、空串、对象）：`unknown`；没有 `command` 时退到 `dlt_run` 那套顶层
+ *   `program` + `args` 拼接，拼不出东西才是 `missing`。
  * @param {unknown} args - 调用参数，对象或 JSON 字符串都可能。
- * @returns {string} 归一化后的命令文本。
+ * @returns {{ command: string, state: 'ok' | 'unknown' | 'missing' }} 命令原文与提取状态。
  */
-export function commandTextOf(args) {
-  if (typeof args === 'string') return args
-  if (args === null || typeof args !== 'object') return ''
+export function extractCommand(args) {
+  if (typeof args === 'string') {
+    const trimmed = args.trim()
+    if (trimmed.length === 0) return { command: '', state: 'missing' }
+    if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
+      const parsed = parseArguments(trimmed)
+      if (parsed === undefined || parsed === null || typeof parsed !== 'object') {
+        return { command: '', state: 'unknown' }
+      }
+      return extractCommand(parsed)
+    }
+    return { command: args, state: 'ok' }
+  }
+  if (args === null || typeof args !== 'object') return { command: '', state: 'missing' }
+  const direct = args.command
+  if (typeof direct === 'string' && direct.trim().length > 0) return { command: direct, state: 'ok' }
+  if (direct !== undefined) return { command: '', state: 'unknown' }
+  // 没有顶层 command：认 dlt_run 那套顶层 program + args / arguments。
   const parts = []
-  for (const key of ['command', 'cmd', 'script', 'program', 'target']) {
+  for (const key of ['cmd', 'script', 'program', 'target']) {
     const value = args[key]
     if (typeof value === 'string' && value.length > 0) parts.push(value)
   }
@@ -106,7 +131,22 @@ export function commandTextOf(args) {
     ? args.args
     : (Array.isArray(args.arguments) ? args.arguments : null)
   if (list !== null) parts.push(list.filter(item => typeof item === 'string').join(' '))
-  return parts.join(' ')
+  const joined = parts.join(' ')
+  return joined.trim().length > 0
+    ? { command: joined, state: 'ok' }
+    : { command: '', state: 'missing' }
+}
+
+/**
+ * 从工具参数里抠出「命令长什么样」。
+ *
+ * 两种来源：`pwsh` 的 `command`、`dlt_run` 的 `program` + `args`。抠不出来返回空串，
+ * 调用方按「看不清」处理 —— 判定层不许拿整段 JSON 当命令匹配。
+ * @param {unknown} args - 调用参数，对象或 JSON 字符串都可能。
+ * @returns {string} 归一化后的命令文本。
+ */
+export function commandTextOf(args) {
+  return extractCommand(args).command
 }
 
 /**

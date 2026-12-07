@@ -1,5 +1,39 @@
 # 变更记录
 
+## 1.12.1 — 2026-12-07
+
+**修观测层的命令提取：宿主传进来的是 JSON 字符串，不是命令。** 375 → **383 条**。判定逻辑零改动，仍 `dryRun`，没启 enforce。
+
+1.12.0 重启后真实记录暴露一个问题：`transcript[0].command` 存的是整段工具入参 `{"command":"...","description":"...","timeoutMs":120000}`，`statements` 只拆出一条「整段 JSON」。根因在 `lib/judge-commands.js` 的 `commandTextOf(args)` —— 宿主 `tool/call` 的 `arguments` 是 JSON **字符串**，而它对字符串原样返回。判定层同受影响：`classifyVerification` / `looksLikeShellWrite` 拿这团 JSON 做子串匹配，strong 是碰巧命中，只读判断会失真。
+
+### 一、新增 `extractCommand(args)`
+
+`lib/judge-commands.js` 新增 `extractCommand(args) → { command, state }`，`state ∈ 'ok' | 'unknown' | 'missing'`：
+
+- 普通命令字符串（不以 `{` / `[` 开头）→ 原样，`ok`。
+- JSON 字符串先 `JSON.parse`：解析失败或结果不是对象 → `unknown`，**绝不把整段 JSON 当命令**。
+- 对象只取**顶层**字符串字段 `command`，不递归搜嵌套字段。
+- `command` 存在但不是非空字符串 → `unknown`；完全没有 `command` 时回退顶层 `cmd` / `script` / `program` / `target` + `args` 拼接（保住 `dlt_run` 这类工具），拼不出 → `missing`。
+- `commandTextOf(args)` 改为 `extractCommand(args).command`，观测层与判定层从此共用同一个规范化结果。
+
+### 二、观测层接线
+
+- `lib/statements.js` 的 `describeCall(input)` 改为接收**原始 `args`**，内部走 `extractCommand`；记录新增 `commandState`。
+- 取不到命令时**仍保留记录**（不再返回 `null`），`command: null`、`statements: []`，显式标 `unknown` / `missing`。
+- `lib/tracking.js` 把 `tool/call` 的原始 `arguments` 透传给 `describeCall`，同时删掉不再需要的 `commandTextOf` 导入。
+- 脱敏（`redactCommand`）与 500 字符截断仍在，作用在提取后的命令原文上。
+
+### 三、测试（+8 条）
+
+`tests/statements.test.mjs` 新增 8 条：JSON 字符串参数取顶层 `command`、JSON 里的 `&&` 正常拆句、解析失败 / 缺 `command` → `unknown` / `missing`、嵌套 `command` 不提取、普通字符串原样、JSON 里的密钥仍打码、**观测层与判定层对同一输入结果一致**（`classifyVerification('pwsh', '{"command":"node --test"}') === 'strong'`，坏 JSON 判 `weak` 不假 strong）、`dlt_run` 的 `program` + `args` 不退化。
+
+### 四、明确没做的事
+
+- `deriveStatus` / `decide` / 任何 PASS / UNVERIFIED / INCOMPLETE 判定一个字节没动。
+- 仍是 `dryRun=true`，没启 enforce。
+- 语句执行态仍一律 `unknown`（宿主不提供逐语句退出码）。
+- v6 规范与参考实现仍**不接入生产**，阶段 A 的三天计时尚未开始。
+
 ## 1.12.0 — 2026-12-07
 
 **阶段 A：只补观测，不动判定。** 345 → **375 条**。

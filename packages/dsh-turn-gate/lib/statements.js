@@ -21,6 +21,8 @@
  * - 一条命令只有一个总退出码，逐语句结果宿主根本不产生。
  */
 
+import { extractCommand } from './judge-commands.js'
+
 /** 命令原文的截断长度 —— 再长就存不下完整证据，也不该把整段脚本塞进 jsonl。 */
 export const COMMAND_MAX_CHARS = 500
 
@@ -142,35 +144,51 @@ export function exitMarkerOf(content) {
 /**
  * 拼一条可供重放的调用记录。
  *
- * 返回 `null` 表示「这条调用没有可观测的命令」（比如 `read`、`edit`）—— 不往
- * transcript 里塞空壳，避免把 jsonl 撑大。
+ * `command` 只记**取出后的命令原文**（脱敏 + 截断），不是工具入参 JSON —— 入参
+ * 由 `extractCommand` 统一拆解，取不到就显式写 `commandState: 'unknown'`，
+ * 不塞整段 JSON 冒充命令。
  * @param {object} input - 输入。
  * @param {string} input.callId - 调用 id。
  * @param {string} input.tool - 工具名。
  * @param {number | null} input.startedAt - `tool/call` 到达的毫秒时间戳。
- * @param {unknown} input.args - 调用参数。
+ * @param {unknown} input.args - 原始调用参数（对象或 JSON 字符串）。
  * @param {unknown} [input.content] - `tool/result` 的 `message.content`。
  * @param {boolean} input.isError - 宿主报的失败（spawn 失败 / abort，不含命令非零退出）。
- * @returns {object | null} 调用记录。
+ * @returns {object} 调用记录；命令取不到时也返回（带 `commandState: 'unknown'`）。
  */
 export function describeCall(input) {
   const source = input !== null && typeof input === 'object' ? input : {}
-  const raw = typeof source.command === 'string' ? source.command : ''
-  if (raw.trim().length === 0) return null
-  const command = redactCommand(raw)
-  const truncated = command.length > COMMAND_MAX_CHARS
+  const extracted = extractCommand(source.args)
   const { exitCode, marker } = exitMarkerOf(source.content)
+  const hostResult = {
+    isError: source.isError === true,
+    exitCode,
+    marker,
+  }
+  if (extracted.state !== 'ok') {
+    // 显式 unknown：记录留着，命令一律不填 —— 宁可是空的，也不要把入参 JSON 当命令。
+    return {
+      callId: source.callId,
+      tool: source.tool,
+      startedAt: source.startedAt,
+      commandState: extracted.state,
+      command: null,
+      truncated: false,
+      statements: [],
+      hostResult,
+    }
+  }
+  const command = redactCommand(extracted.command)
+  const truncated = command.length > COMMAND_MAX_CHARS
+  const clipped = truncated ? `${command.slice(0, COMMAND_MAX_CHARS - 1)}…` : command
   return {
     callId: source.callId,
     tool: source.tool,
     startedAt: source.startedAt,
-    command: truncated ? `${command.slice(0, COMMAND_MAX_CHARS - 1)}…` : command,
+    commandState: 'ok',
+    command: clipped,
     truncated,
-    statements: describeStatements(command),
-    hostResult: {
-      isError: source.isError === true,
-      exitCode,
-      marker,
-    },
+    statements: describeStatements(clipped),
+    hostResult,
   }
 }
