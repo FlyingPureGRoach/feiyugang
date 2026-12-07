@@ -1,5 +1,37 @@
 # 变更记录
 
+## 1.12.0 — 2026-12-07
+
+**阶段 A：只补观测，不动判定。** 345 → **375 条**。
+
+审计的《P1 观测层缺口报告》把问题从猜测推到了可量化：282 条历史证据记录全部能解析，但 v6 重放后 PASS 为 0 —— 不是 v6 判错了，是**旧记录里没有 v6 要的输入**（命令原文、逐语句、宿主退出码、事件完整性）。这一版只补这些字段，`deriveStatus` / `decide` / 打回逻辑一个字节没动，默认 `dryRun`，不启 enforce。
+
+宿主的契约先查实了（从 `app.asar` 里提取的源码核过）：`tool/result` 的 payload 是 `{ turn, step, message: { toolCallId, content, isError }, error?, meta? }`，**不含结构化退出码**；`dsh-tools/pipeline.js` 的 `BatchSettlement.commit` 把 `result.value`（里面才有 `exitCode` / `signal` / `stdout`）丢掉了；命令非零退出**不置** `isError`，退出码只以 `[exit code: N]` 文本标记出现在渲染后 `content` 里。所以「逐语句执行结果」当前拿不到 —— 这一层只记原文与整条结果，语句执行态一律 `unknown`，绝不替宿主编成功。
+
+### 一、新增观测层 `lib/statements.js`
+
+- `redactCommand(text)`：入库前脱敏 `password=` / `token:` / `Authorization: Bearer <令牌>`，留键名打码值。证据文件谁都能翻，别让它变密码本。
+- `splitStatements(text)`：按 `&&` `||` `;` `|` 换行拆句，**引号感知**（`pwsh -Command "a && b"` 是一句）。
+- `describeStatements(text)`：每条语句 `{ text, key, executionState: 'unknown', exitCode: null }` —— 宿主不给逐语句结果，这里不推断。
+- `exitMarkerOf(content)`：从渲染文本抠 `[exit code: N]`；`[killed by signal: X]` / `[timed out after Nms]` 记在 `marker`，不伪造数字退出码。
+- `describeCall(input)`：拼一条调用记录，命令超 500 字符截断并标 `truncated`；没有命令的调用返回 `null`，不往 jsonl 里塞空壳。
+
+### 二、证据记录新增两个字段（`lib/judge-evidence.js` + `lib/tracking.js` + `lib/index.js`）
+
+- `transcript`：本回合跑过的命令调用（最多 24 条），每条含 `command` / `truncated` / `statements` / `hostResult: { isError, exitCode, marker }`。失败调用也记 ——「跑了但报错」正是「没验成」的那一半。**判定层不读它。**
+- `observability: { eventComplete, semanticComplete, missingEvents }`：`eventComplete` 在收尾时 `pending` 为空（每条 `tool/call` 都等到 `tool/result`）才为真；`missingEvents` 记未配对数量；`semanticComplete` **恒 false** —— 宿主没有结构化的「改动 / 验证」语义事件，全靠插件解析命令猜，这一点不许冒充。
+
+### 三、测试
+
+新增 `tests/statements.test.mjs`（15 条）与 `tests/observability.test.mjs`（10 条），并加进 `package.json` 的 `scripts.test` —— 上一版的教训是「测试文件没被任何一条命令跑过」。其中三条专门钉「判定不变」：加不加 `transcript` / `observability`，`buildEvidenceRecord().status` 与 `deriveStatus()` 的结论必须完全一样。
+
+### 四、明确没做的事
+
+- 没有改 `deriveStatus` / `decide` / 任何 PASS / UNVERIFIED / INCOMPLETE 判定。
+- 没有启用 enforce，默认仍是 `dryRun`。
+- 没有记逐语句执行结果（宿主不提供，记 `unknown`）。
+- v6 规范与参考实现（`specs/飞鱼港核心门禁-最终实施规范-v6-20261207.md`）这一版**不接入生产**，先攒真实观测数据，按批准的两阶段验收走。
+
 ## 1.11.0 — 2026-12-05
 
 **三个 agent 并行改的三件互不相干的事。** 317 → **345 条**。

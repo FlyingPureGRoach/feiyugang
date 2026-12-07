@@ -6,6 +6,8 @@
  * 不用在 1112 行里翻。
  */
 import { SHELL_TOOL_NAMES, classifyVerification, isVerificationCall, looksLikeShellWrite, verificationKey } from './judge.js'
+import { commandTextOf } from './judge-commands.js'
+import { describeCall } from './statements.js'
 
 /**
  * 取（或建）一个会话的本回合状态。
@@ -25,6 +27,14 @@ export function stateFor(states, session) {
       pending: new Map(),
       /** 本回合所有调用，含 arguments —— 证据记录要从中挑出改过哪些文件。 */
       calls: [],
+      /**
+       * 本回合跑过的命令调用（观测层，2026-12-07 加）。
+       *
+       * 每条含 `command` 原文（脱敏截断）、拆开的 `statements`、宿主给的
+       * `hostResult`。**判定不用它** —— 只进证据记录，让事后重放能看见
+       * 「跑了什么、宿主回了什么」，而不是只有一句「验证过没有」。
+       */
+      transcript: [],
       /** 本回合的验证类调用，含成功与否 —— 失败也要记，那是「没验成」的证据。 */
       verifications: [],
       /** 本回合是否发生过「成功执行的验证类调用」。 */
@@ -128,6 +138,7 @@ export function beginTurn(state, turn) {
   state.tools = new Set()
   state.pending = new Map()
   state.calls = []
+  state.transcript = []
   state.verifications = []
   state.verified = false
   state.strongVerified = false
@@ -180,6 +191,8 @@ export function rememberCall(state, data) {
       name: toolName,
       key: verificationKey(toolName, data.arguments),
       args: data.arguments,
+      /** 调用到达的毫秒时间戳 —— v2 时间序要用它算「先验后改」。 */
+      startedAt: Date.now(),
     })
   }
   state.calls.push({ name: toolName, arguments: data.arguments })
@@ -232,6 +245,23 @@ export function settleCall(state, data, settings) {
     state.verified = state.verifications.some(item => item.ok === true)
     // 强验证单独算一份：改过代码的回合只有它能让状态变成 PASS。
     state.strongVerified = state.verifications.some(item => item.ok === true && item.strength === 'strong')
+  }
+  // 观测层：记下这条命令的原文、拆开的语句、宿主给的整条结果。失败也记 ——
+  // 「跑了但报错」同样是证据，正是「没验成」的那一半。判定层不读这里。
+  const callArgs = pending !== null && typeof pending === 'object' ? pending.args : undefined
+  if (toolName.length > 0 && callId.length > 0
+    && (SHELL_TOOL_NAMES.includes(toolName) || toolName === 'dlt_build')) {
+    const described = describeCall({
+      callId,
+      tool: toolName,
+      startedAt: pending !== null && typeof pending === 'object' && typeof pending.startedAt === 'number'
+        ? pending.startedAt
+        : null,
+      command: commandTextOf(callArgs),
+      content: message?.content,
+      isError: failed,
+    })
+    if (described !== null) state.transcript.push(described)
   }
   if (failed) return
   state.tools.add(recorded)

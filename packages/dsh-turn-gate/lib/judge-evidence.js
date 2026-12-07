@@ -13,6 +13,9 @@ import { readFileSync, statSync } from 'node:fs'
 
 import { CLAIM_MAX_CHARS, FILE_READING_TOOLS, isCodeFile } from './judge-files.js'
 
+/** 一条证据最多收多少条命令调用 —— 再多 jsonl 会撑爆，重放也不该逐条看。 */
+const TRANSCRIPT_MAX_CALLS = 24
+
 /**
  * 按方向.md 那三档推出状态。**保守处在于：改过代码、又没跑一条真能失败的验证，就绝不判 PASS。**
  *
@@ -214,6 +217,23 @@ export function buildEvidenceRecord(input) {
   // UNVERIFIED 时，光看记录只知道「改了 1 个文件、没有强验证」，看不出是命令行写的文件 ——
   // 这两种情况的修法完全不同。现在为真时在记录里留一笔。
   if (source.shellWrote === true) record.shellWrote = true
+  // 观测层（2026-12-07）：命令原文、拆开的语句、宿主结果 —— 重放要的输入。
+  // **只记事实，不换判定**：`deriveStatus` 的输入一个没加。
+  const transcript = Array.isArray(source.transcript)
+    ? source.transcript
+      .filter(item => item !== null && typeof item === 'object')
+      .slice(0, TRANSCRIPT_MAX_CALLS)
+    : []
+  if (transcript.length > 0) record.transcript = transcript
+  // 事件完整性：本回合每条 `tool/call` 是否都等到 `tool/result`（由调用方算好传进来）。
+  // 缺一条就说明观测没看全，重放时 `eventComplete` 不该为真。
+  record.observability = {
+    eventComplete: source.eventComplete === true,
+    // 语义完整性：宿主没有「改动 / 验证」的结构化语义事件，全靠本插件解析命令猜。
+    // 所以恒为 false —— 要它变 true，得宿主先提供结构化语义，目前没有。
+    semanticComplete: false,
+    missingEvents: typeof source.missingEvents === 'number' ? Math.max(0, source.missingEvents) : 0,
+  }
   if (carriedFrom !== undefined) record.carriedFrom = carriedFrom
   if (source.resumedFromRestart === true) record.resumedFromRestart = true
   return record

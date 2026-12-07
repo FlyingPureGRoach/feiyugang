@@ -460,6 +460,12 @@ async function gate(payload, settings, states, ledgers, log, ctx) {
       summary: `${turn} 轮`,
       count: item.count ?? 1,
     })),
+    // 观测层（2026-12-07）：命令原文 / 语句 / 宿主结果，供重放用。
+    // `eventComplete` 只在「每条 tool/call 都等到 tool/result」时为真 ——
+    // 收尾时 `pending` 里还剩谁，就是谁的结果没到（超时、丢失、宿主崩溃）。
+    transcript: state.transcript,
+    eventComplete: state.pending.size === 0,
+    missingEvents: state.pending.size,
   })
   if (settings.recordEvidence && state.recordedTurn !== turn) {
     state.recordedTurn = turn
