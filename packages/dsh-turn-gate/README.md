@@ -292,7 +292,7 @@ $files = @(Get-ChildItem tests -Filter *.test.mjs | ForEach-Object { $_.FullName
 & $node --test --test-isolation=none $files
 ```
 
-**2026-12-08 实测：389 项全过**（二十个文件合计，0 失败）。
+**2026-12-08 实测：391 项全过**（二十个文件合计，0 失败）。
 `package.json` 的 `scripts.test` 就是这一行，在有完整权限的环境里 `pnpm test` 也行。
 
 **2. 看证据文件（真跑起来之后）**

@@ -364,3 +364,19 @@ test('settleCall: 看不清退出码（dlt_run 无标记）→ commandResult=unk
   assert.equal(item.exitCode, null)
   assert.equal(item.commandResult, 'unknown')
 })
+
+// —— 2026-12-08 1.12.3：dlt_run 空参数不留尾空格 ——
+
+test('extractCommand: dlt_run 空 args 不留尾空格（turn=16 的尾部空格来源）', () => {
+  assert.deepEqual(extractCommand({ program: 'C:\\__no_such_program__.exe', args: [] }), {
+    command: 'C:\\__no_such_program__.exe',
+    state: 'ok',
+  })
+  const call = describeCall({ callId: 'c3', tool: 'dlt_run', args: { program: 'C:\\x.exe', args: [] }, content: [] })
+  assert.equal(call.command, 'C:\\x.exe')
+})
+
+test('extractCommand: args 里的空串不占位，正常参数照旧拼', () => {
+  assert.deepEqual(extractCommand({ program: 'x', args: [''] }), { command: 'x', state: 'ok' })
+  assert.deepEqual(extractCommand({ program: 'x', args: ['a', 'b'] }), { command: 'x a b', state: 'ok' })
+})

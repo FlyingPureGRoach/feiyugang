@@ -130,7 +130,11 @@ export function extractCommand(args) {
   const list = Array.isArray(args.args)
     ? args.args
     : (Array.isArray(args.arguments) ? args.arguments : null)
-  if (list !== null) parts.push(list.filter(item => typeof item === 'string').join(' '))
+  // 2026-12-08 1.12.3：先拼成一段再 push —— 原先 `parts.push(list.join(' '))` 在 args
+  // 为空数组时 push 了空串，最后 `join(' ')` 就多出一个尾空格（turn=16 的
+  // `C:\__no_such_program__.exe ` 就是它）。空参数不占位。
+  const argText = list === null ? '' : list.filter(item => typeof item === 'string').join(' ')
+  if (argText.length > 0) parts.push(argText)
   const joined = parts.join(' ')
   return joined.trim().length > 0
     ? { command: joined, state: 'ok' }
