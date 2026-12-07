@@ -1,5 +1,25 @@
 # 变更记录
 
+## 1.12.2 — 2026-12-08
+
+**两个语义边界落进证据：管道阶段 ≠ 独立语句、工具成功 ≠ 命令成功。** 383 → **389 条**。判定逻辑零改动，仍 `dryRun`，没启 enforce。
+
+1.12.1 重启后的 turn=16 记录暴露两处语义模糊：`$out | Select-String … | Select-Object` 被拆成三段「语句」，可管道阶段单独执行没有意义；`transcript[0].hostResult.exitCode=1` 而 `verifications[0].ok=true`，「工具调用成功」和「命令跑成功」混在一个字段里，读记录的人会把前者当后者。
+
+### 一、`verifications[]` 显式区分两层结果
+
+`lib/tracking.js` 的 `settleCall` 现在从 `tool/result` 的渲染文本里抠退出码（`exitMarkerOf`），给每条验证记录补三个字段：`exitCode`（`[exit code: N]` 里的 N，看不出为 null）、`exitMarker`（命中的标记原文）、`commandResult`（`'ok' | 'failed' | 'unknown'`，`lib/statements.js` 的 `commandResultOf`）。
+
+语义钉死：`ok` **只表示宿主工具调用没报错**（`isError === false`），不是命令执行成功；`commandResult` 才是命令进程层。非零退出码 → `failed`，没有可读标记 → `unknown`，绝不猜成功。判定层本轮不读 `commandResult`（按约定先定语义、不动判定）；下一阶段接判定时，strong 验证必须再加一条 `commandResult !== 'failed'`。
+
+### 二、管道拆句标 `kind`
+
+`lib/statements.js` 新增 `splitSegments(text) → [{ text, kind }]`，`kind ∈ 'statement' | 'pipeline-stage'`：`&&`/`||`/`;`/换行切出的是独立语句，`|` 切出的是管道阶段。`describeStatements` 每条片段带 `kind`，`executionState` 仍固定 `unknown`。`splitStatements` 保留为兼容包装（返回文本数组）。
+
+### 三、测试
+
+`tests/statements.test.mjs` +6 条：管道 stage 标记与不传染、`commandResultOf` 四态、`settleCall` 端到端（`ok:true + exitCode:1` 的强命令标 `commandResult=failed`、`dlt_run` 无标记标 `unknown`）。全量 **389/389 过**。
+
 ## 1.12.1 — 2026-12-07
 
 **修观测层的命令提取：宿主传进来的是 JSON 字符串，不是命令。** 375 → **383 条**。判定逻辑零改动，仍 `dryRun`，没启 enforce。

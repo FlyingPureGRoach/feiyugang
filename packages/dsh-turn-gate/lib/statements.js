@@ -48,21 +48,28 @@ export function redactCommand(text) {
 }
 
 /**
- * 按 `&&` `||` `;` `|` 换行切成语句，引号里的连接符不切。
+ * 按 `&&` `||` `;` `|` 换行切成片段，引号里的连接符不切。
  *
  * 与 `judge-commands.js` 的 `isReadonlyCommand` 用同一组连接符，免得「判定时拆了、
  * 记账时没拆」两套口径。这里有引号感知：`pwsh -Command "a && b"` 是一句，不是两句。
+ *
+ * **片段分两种（2026-12-07 1.12.2）**：`|` 切出来的是「管道阶段（pipeline-stage）」，
+ * 不是独立可执行的语句 —— 它单独跑没意义（`$out` 只有前半段里才有值）。以后接
+ * 逐语句证据时，绝不能给管道阶段编一个独立执行结果。`&&`/`||`/`;`/换行切出来的
+ * 才是真正的语句（`statement`）。
  * @param {string} text - 命令原文。
- * @returns {string[]} 语句列表（已去空、去首尾空白）。
+ * @returns {{ text: string, kind: 'statement' | 'pipeline-stage' }[]} 片段列表（已去空、去首尾空白）。
  */
-export function splitStatements(text) {
+export function splitSegments(text) {
   if (typeof text !== 'string' || text.length === 0) return []
   const out = []
   let buffer = ''
   let quote = null
+  /** 当前片段是管道阶段还是独立语句：只有 `|` 会把下一个片段标成阶段。 */
+  let nextKind = 'statement'
   const flush = () => {
     const trimmed = buffer.trim()
-    if (trimmed.length > 0) out.push(trimmed)
+    if (trimmed.length > 0) out.push({ text: trimmed, kind: nextKind })
     buffer = ''
   }
   for (let index = 0; index < text.length; index += 1) {
@@ -84,11 +91,19 @@ export function splitStatements(text) {
     const pair = text.slice(index, index + 2)
     if (pair === '&&' || pair === '||') {
       flush()
+      nextKind = 'statement'
       index += 1
       continue
     }
-    if (char === ';' || char === '|' || char === '\n' || char === '\r') {
+    if (char === ';' || char === '\n' || char === '\r') {
       flush()
+      nextKind = 'statement'
+      continue
+    }
+    if (char === '|') {
+      flush()
+      // 管道后的片段是「阶段」，不是语句；下一个 `&&`/`;` 再把它重置回语句。
+      nextKind = 'pipeline-stage'
       continue
     }
     buffer += char
@@ -98,22 +113,53 @@ export function splitStatements(text) {
 }
 
 /**
- * 把一条命令摊成可供重放的语句记录。
+ * 按 `&&` `||` `;` `|` 换行切成语句文本（兼容旧调用方，丢掉了 kind）。
+ * @param {string} text - 命令原文。
+ * @returns {string[]} 语句列表（已去空、去首尾空白）。
+ */
+export function splitStatements(text) {
+  return splitSegments(text).map(segment => segment.text)
+}
+
+/**
+ * 把一条命令摊成可供重放的片段记录。
  *
  * `executionState` 固定 `unknown`、`exitCode` 固定 `null` —— 宿主没有逐语句结果，
- * 所以这里不推断。等哪天真能拿到逐语句结果（比如宿主扩展了 `tool/result`），
- * 再改这两个字段，判定层才敢用它们。
+ * 所以这里不推断。`kind` 区分「独立语句」与「管道阶段」：管道阶段单独执行没有
+ * 意义，将来接逐语句证据时也不能给它编独立结果。
  * @param {string} text - 命令原文。
- * @returns {{ text: string, key: string, executionState: 'unknown', exitCode: null }[]} 语句记录。
+ * @returns {{ text: string, key: string, kind: 'statement' | 'pipeline-stage', executionState: 'unknown', exitCode: null }[]} 片段记录。
  */
 export function describeStatements(text) {
-  return splitStatements(text).map(statement => ({
-    text: statement,
+  return splitSegments(text).map(segment => ({
+    text: segment.text,
     // 去重键：同一句（空白归一）在同回合只算一次。
-    key: statement.replace(/\s+/g, ' '),
+    key: segment.text.replace(/\s+/g, ' '),
+    kind: segment.kind,
     executionState: 'unknown',
     exitCode: null,
   }))
+}
+
+/**
+ * 命令进程层的结果（与工具调用层分开）。
+ *
+ * **语义（2026-12-07 1.12.2）**：
+ * - `verifications[].ok` 只表示「宿主工具调用没报错」（`isError === false`），
+ *   **不是**「命令执行成功」。`pwsh` 里 `Get-Content` 读到一半退出码 1，工具照样
+ *   成功返回，`ok` 仍是 true —— 所以它不能当验证成功的凭据。
+ * - `commandResult` 才是命令进程层：`[exit code: N]` 且 N≠0 → `failed`；
+ *   工具报错（spawn 失败 / abort）→ `failed`；没有可读标记 → `unknown`（不猜）。
+ * 判定层目前不读 `commandResult`（按「先把语义定义清楚、不动判定」的约定）；
+ * 下一阶段接判定时，强验证必须再加一条 `commandResult !== 'failed'`。
+ * @param {number | null} exitCode - 从宿主渲染文本抠出的退出码；看不出时 null。
+ * @param {boolean} failed - 宿主报的工具级失败（`isError` 或带 `error`）。
+ * @returns {'ok' | 'failed' | 'unknown'} 命令层结果。
+ */
+export function commandResultOf(exitCode, failed) {
+  if (failed) return 'failed'
+  if (exitCode === null) return 'unknown'
+  return exitCode === 0 ? 'ok' : 'failed'
 }
 
 /**

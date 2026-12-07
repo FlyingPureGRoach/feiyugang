@@ -6,7 +6,7 @@
  * 不用在 1112 行里翻。
  */
 import { SHELL_TOOL_NAMES, classifyVerification, isVerificationCall, looksLikeShellWrite, verificationKey } from './judge.js'
-import { describeCall } from './statements.js'
+import { commandResultOf, describeCall, exitMarkerOf } from './statements.js'
 
 /**
  * 取（或建）一个会话的本回合状态。
@@ -220,6 +220,11 @@ export function settleCall(state, data, settings) {
   if (callId.length > 0) state.pending.delete(callId)
   const failed = message?.isError === true || data.error !== undefined
   const recorded = toolName.length > 0 ? toolName : '(未配对)'
+  // 命令进程层的结果单独算：`ok` 只代表「工具调用没报错」，不是「命令跑成功」。
+  // 2026-12-07 1.12.2：turn=16 的记录里 `ok:true + exitCode:1` 并存，读记录的人
+  // 很容易把「工具成功」当成「验证成功」——这里把退出码与命令层结论显式落进证据。
+  const hostExit = exitMarkerOf(message?.content)
+  const commandResult = commandResultOf(hostExit.exitCode, failed)
   // 失败也记 —— 「跑过但报错」正是没验成功的证据，抹掉它等于放过。
   if (isVerificationCall(recorded, settings.verificationTools)) {
     // 这条命令是「真检查」还是「只是看看」，收尾时算状态要用。
@@ -234,10 +239,22 @@ export function settleCall(state, data, settings) {
         ok: !failed,
         key,
         strength,
+        exitCode: hostExit.exitCode,
+        exitMarker: hostExit.marker,
+        commandResult,
         count: (state.verifications[existing].count ?? 1) + 1,
       }
     } else {
-      state.verifications.push({ tool: recorded, ok: !failed, key, strength, count: 1 })
+      state.verifications.push({
+        tool: recorded,
+        ok: !failed,
+        key,
+        strength,
+        exitCode: hostExit.exitCode,
+        exitMarker: hostExit.marker,
+        commandResult,
+        count: 1,
+      })
     }
     // 「这一轮验过没有」跟着最后一次结果走：先成后败就必须把 verified 撤掉，
     // 否则一条已经挂掉的命令还能替这一轮背书。

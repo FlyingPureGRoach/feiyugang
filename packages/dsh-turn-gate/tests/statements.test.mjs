@@ -12,13 +12,16 @@ import assert from 'node:assert/strict'
 
 import {
   COMMAND_MAX_CHARS,
+  commandResultOf,
   describeCall,
   describeStatements,
   exitMarkerOf,
   redactCommand,
+  splitSegments,
   splitStatements,
 } from '../lib/statements.js'
 import { classifyVerification, commandTextOf, extractCommand } from '../lib/judge-commands.js'
+import { rememberCall, settleCall } from '../lib/tracking.js'
 
 test('splitStatements: 按 && 拆成两条', () => {
   assert.deepEqual(splitStatements('npm test && npm run build'), ['npm test', 'npm run build'])
@@ -275,4 +278,89 @@ test('describeCall: 失败调用照样进 transcript，hostResult.isError 如实
   assert.equal(call.command, 'node --test tests/broken.test.mjs')
   assert.equal(call.statements.length, 1)
   assert.deepEqual(call.hostResult, { isError: true, exitCode: 1, marker: '[exit code: 1]' })
+})
+
+// —— 2026-12-07 1.12.2：两个语义边界（管道阶段 / 工具成功 ≠ 命令成功）——
+
+test('splitSegments: 管道切出的是 pipeline-stage，不是独立语句', () => {
+  assert.deepEqual(splitSegments('$out | Select-String x | Select-Object -First 1'), [
+    { text: '$out', kind: 'statement' },
+    { text: 'Select-String x', kind: 'pipeline-stage' },
+    { text: 'Select-Object -First 1', kind: 'pipeline-stage' },
+  ])
+})
+
+test('splitSegments: && 之后回到 statement，管道不传染下一句', () => {
+  assert.deepEqual(splitSegments('a | b && c'), [
+    { text: 'a', kind: 'statement' },
+    { text: 'b', kind: 'pipeline-stage' },
+    { text: 'c', kind: 'statement' },
+  ])
+})
+
+test('describeStatements: 每条片段带 kind，执行态仍是 unknown（不猜执行成功）', () => {
+  const items = describeStatements('Get-Content a | Select-Object -First 2')
+  assert.equal(items.length, 2)
+  assert.equal(items[0].kind, 'statement')
+  assert.equal(items[1].kind, 'pipeline-stage')
+  assert.ok(items.every(item => item.executionState === 'unknown' && item.exitCode === null))
+})
+
+test('commandResultOf: 工具成功 + 非零退出码 → failed，不升级成验证成功', () => {
+  assert.equal(commandResultOf(1, false), 'failed')
+  assert.equal(commandResultOf(0, false), 'ok')
+  assert.equal(commandResultOf(null, true), 'failed')
+  // 看不出退出码时不猜：unknown，不是 ok。
+  assert.equal(commandResultOf(null, false), 'unknown')
+})
+
+test('settleCall: ok=true + exitCode=1 的强命令，记录标 commandResult=failed', () => {
+  const state = {
+    pending: new Map(),
+    verifications: [],
+    verified: false,
+    strongVerified: false,
+    transcript: [],
+    calls: [],
+    tools: new Set(),
+  }
+  const settings = { verificationTools: ['pwsh', 'dlt_run'] }
+  rememberCall(state, { callId: 'c1', name: 'pwsh', arguments: { command: 'node --test tests/a.test.mjs' } })
+  settleCall(state, {
+    message: {
+      toolCallId: 'c1',
+      isError: false,
+      content: [{ type: 'text', text: 'not ok 1\nafter 3 ms\n\n[exit code: 1]' }],
+    },
+  }, settings)
+  assert.equal(state.verifications.length, 1)
+  const item = state.verifications[0]
+  assert.equal(item.ok, true, 'ok 只表示工具调用没报错')
+  assert.equal(item.strength, 'strong', '文本分类仍按命令名')
+  assert.equal(item.exitCode, 1)
+  assert.equal(item.commandResult, 'failed', '命令进程层：非零退出码')
+  const effective = item.ok === true && item.strength === 'strong' && item.commandResult !== 'failed'
+  assert.equal(effective, false, '非零退出码不能被当成验证成功')
+})
+
+test('settleCall: 看不清退出码（dlt_run 无标记）→ commandResult=unknown，不猜成功', () => {
+  const state = {
+    pending: new Map(),
+    verifications: [],
+    verified: false,
+    strongVerified: false,
+    transcript: [],
+    calls: [],
+    tools: new Set(),
+  }
+  const settings = { verificationTools: ['pwsh', 'dlt_run'] }
+  rememberCall(state, { callId: 'c2', name: 'dlt_run', arguments: { program: 'python', args: ['--version'] } })
+  settleCall(state, {
+    message: { toolCallId: 'c2', isError: false, content: [{ type: 'text', text: 'Python 3.12.10' }] },
+  }, settings)
+  assert.equal(state.verifications.length, 1)
+  const item = state.verifications[0]
+  assert.equal(item.ok, true)
+  assert.equal(item.exitCode, null)
+  assert.equal(item.commandResult, 'unknown')
 })
