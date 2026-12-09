@@ -238,3 +238,39 @@ export function buildEvidenceRecord(input) {
   if (source.resumedFromRestart === true) record.resumedFromRestart = true
   return record
 }
+
+/**
+ * 把这一回合攒下的验证调用整理成「要落盘的那一份」。
+ *
+ * 加这一步的原因（2026-12-09）：1.12.2 在 `tracking.js` 里给验证补了
+ * `exitCode` / `exitMarker` / `commandResult`，测试也测了 `settleCall` 的产出，
+ * 但 `index.js` 拼记录时白名单只挑 `tool/ok/strength/summary/count` ——
+ * 字段在内存里有、进了 jsonl 就没了。**测试测的是上游，漏的是下游组装层。**
+ * 所以把它提成独立纯函数，让组装层自己也有一条测试盯着。
+ *
+ * 缺字段就留缺：旧记录、取不到命令的调用没有这三个字段，补 `null` 会冒充
+ * 「查过了但查不到」。只有 `settleCall` 真的算过（值可能是 `null`）才带上。
+ * @param {Array<Record<string, unknown>>} [list] - `state.verifications`。
+ * @param {number} turn - 当前轮次，写进 `summary`。
+ * @returns {Array<{ tool?: string, ok?: boolean, strength?: string, summary: string, count: number }>}
+ */
+export function summarizeVerifications(list, turn) {
+  const items = Array.isArray(list) ? list : []
+  return items
+    .filter(item => item !== null && typeof item === 'object')
+    .map(item => {
+      const out = {
+        tool: item.tool,
+        // `ok` 只表示「宿主工具调用没报错」，**不是**命令验证成功。语义见 statements.js
+        // 顶部 1.12.2 的说明；判定层用它判 INCOMPLETE，不拿它当命令成功。
+        ok: item.ok,
+        strength: item.strength,
+        summary: `${turn} 轮`,
+        count: item.count ?? 1,
+      }
+      if (item.exitCode !== undefined) out.exitCode = item.exitCode
+      if (item.exitMarker !== undefined) out.exitMarker = item.exitMarker
+      if (item.commandResult !== undefined) out.commandResult = item.commandResult
+      return out
+    })
+}

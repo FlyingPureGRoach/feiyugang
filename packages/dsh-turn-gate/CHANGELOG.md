@@ -1,5 +1,15 @@
 # 变更记录
 
+## 1.12.4 — 2026-12-09
+
+**验证字段终于真的落盘了。** 391 → **393 条**。判定逻辑零改动，仍 `dryRun`。
+
+1.12.2 给验证记录补了 `exitCode` / `exitMarker` / `commandResult`，测试也测了 `settleCall` 的产出——但 `index.js` 组装记录时是手写白名单，只挑 `tool/ok/strength/summary/count`。字段在内存里有，进 jsonl 就没了：重启后查真实记录，`verifications[]` 仍是旧形态。**测试测的是上游，漏的是下游组装层。**
+
+把白名单提成 `judge-evidence.js` 的 `summarizeVerifications(list, turn)`，`index.js` 直接调它；缺字段就留缺，不补 `null` 冒充「查过了」。
+
+`tests/evidence.test.mjs` +2 条：三个字段穿过组装层落盘、旧形态不凭空补字段。
+
 ## 1.12.3 — 2026-12-08
 
 **dlt_run 空参数不再留尾空格。** 389 → **391 条**。一处拼接修正，判定逻辑零改动，仍 `dryRun`。

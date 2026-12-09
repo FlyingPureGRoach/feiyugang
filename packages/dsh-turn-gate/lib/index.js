@@ -41,6 +41,7 @@ import {
   looksLikeClaim,
   normalizeConfig,
   renderNudge,
+  summarizeVerifications,
   verificationKey,
 } from './judge.js'
 
@@ -451,15 +452,10 @@ async function gate(payload, settings, states, ledgers, log, ctx) {
     artifacts,
     carriedFrom: carriedFrom === null ? undefined : carriedFrom,
     resumedFromRestart: resumedFromRestart ? true : undefined,
-    verifications: state.verifications.map(item => ({
-      tool: item.tool,
-      ok: item.ok,
-      // 强验证（测试/构建/语法检查）还是只是看一眼。老记录里没有这个字段，
-      // `deriveStatus` 会当成「不知道」→ 不认，宁可判 UNVERIFIED。
-      strength: item.strength,
-      summary: `${turn} 轮`,
-      count: item.count ?? 1,
-    })),
+    // 验证调用落盘白名单收进 `summarizeVerifications`：1.12.2 加了
+    // exitCode/exitMarker/commandResult，却因为这里手写 map 漏了字段，
+    // 真实 jsonl 里一直看不到（测试只测到 settleCall，没测到这里）。
+    verifications: summarizeVerifications(state.verifications, turn),
     // 观测层（2026-12-07）：命令原文 / 语句 / 宿主结果，供重放用。
     // `eventComplete` 只在「每条 tool/call 都等到 tool/result」时为真 ——
     // 收尾时 `pending` 里还剩谁，就是谁的结果没到（超时、丢失、宿主崩溃）。

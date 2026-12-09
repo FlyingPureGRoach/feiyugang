@@ -23,6 +23,7 @@ import {
   buildEvidenceRecord,
   collectChangedFiles,
   deriveStatus,
+  summarizeVerifications,
 } from '../lib/judge.js'
 import { apply } from '../lib/index.js'
 import { CONTENT_HASH_MAX_BYTES } from '../lib/judge-evidence.js'
@@ -611,4 +612,46 @@ test('内容指纹：旧证据行没有这个字段也读得通，非代码文�
   const doc = recordArtifact(join(dir, 'notes.md'))
   assert.equal('contentHash' in doc, false, '.md 不参与内容指纹，别为它读盘')
   assert.equal(doc.sha256, 'deadbeef')
+})
+
+test('summarizeVerifications: 命令进程层三个字段能穿过组装层落盘', () => {
+  // 1.12.2 的教训：settleCall 产出了 exitCode/exitMarker/commandResult，
+  // 但 index.js 手写白名单没带上，测试只测上游 → 真实 jsonl 里永远是旧形态。
+  const out = summarizeVerifications([
+    {
+      tool: 'pwsh',
+      ok: true,
+      strength: 'weak',
+      count: 1,
+      exitCode: 1,
+      exitMarker: '[exit code: 1]',
+      commandResult: 'failed',
+    },
+    {
+      tool: 'pwsh',
+      ok: true,
+      strength: 'strong',
+      count: 2,
+      exitCode: null,
+      exitMarker: null,
+      commandResult: 'unknown',
+    },
+  ], 7)
+  assert.equal(out.length, 2)
+  assert.equal(out[0].exitCode, 1)
+  assert.equal(out[0].exitMarker, '[exit code: 1]')
+  assert.equal(out[0].commandResult, 'failed')
+  assert.equal(out[0].summary, '7 轮')
+  assert.equal(out[1].exitCode, null, 'null 表示查过、没有，不能被当成缺字段丢掉')
+  assert.equal(out[1].commandResult, 'unknown')
+})
+
+test('summarizeVerifications: 旧形态没有新字段，不补 null 冒充「查过了」', () => {
+  const out = summarizeVerifications([{ tool: 'pwsh', ok: true, strength: 'weak' }], 1)
+  assert.equal(out.length, 1)
+  assert.equal('exitCode' in out[0], false)
+  assert.equal('exitMarker' in out[0], false)
+  assert.equal('commandResult' in out[0], false)
+  assert.equal(out[0].count, 1)
+  assert.equal(out[0].ok, true)
 })

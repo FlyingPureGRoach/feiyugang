@@ -41,7 +41,7 @@ import {
   isCodeFile,
   verifiedSameTarget,
 } from './judge-files.js'
-import { buildEvidenceRecord, deriveStatus } from './judge-evidence.js'
+import { buildEvidenceRecord, deriveStatus, summarizeVerifications } from './judge-evidence.js'
 
 export {
   // 配置
@@ -71,6 +71,7 @@ export {
   // 状态与证据
   buildEvidenceRecord,
   deriveStatus,
+  summarizeVerifications,
 }
 
 /**
