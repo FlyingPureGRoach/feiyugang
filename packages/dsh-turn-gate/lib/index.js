@@ -164,6 +164,52 @@ function queueDocLengthNotice(agent, ctx, settings, states, log) {
   log('info', '文档长度提醒已排队', { at: cwd, measured })
 }
 
+/**
+ * 门禁的说明书。改这里 = 改模型看到的规则。
+ *
+ * 为什么要有这一段：门禁只在回合末出声，事前一路沉默。模型换个工作区、
+ * 换个会话，就不知道「说完成之前得有一条真验证」这回事，于是先被拦一次
+ * 才学会。规则由插件自己带给模型，不能靠人抄进某个工作区的 AGENT.md ——
+ * 那样只有那一个目录看得见。
+ */
+function gatePromptText(settings) {
+  const lines = [
+    '# 完成门禁（turn-gate）',
+    '',
+    '改了文件又说「做完了 / 完成了 / 修好了」的回合会被验：要有一条真会失败的验证（测试、构建、`node --check`），而且真的通过。',
+    '`Get-ChildItem`、`git status`、`Get-Content` 这种看一眼的命令不算验证。',
+  ]
+  if (settings.dryRun) lines.push('现在是 dryRun（只记账、不拦截），但规则照此执行。')
+  else lines.push('被打回时，`[缺什么]` 会说差什么；补跑验证再报完成。')
+  return lines.join('\n')
+}
+
+/**
+ * 往系统提示注册门禁说明。
+ *
+ * 宿主缺 `systemPrompt` 服务时安静跳过（门禁照常工作，只是少了说明书）；
+ * 重复装配抛 "already registered" 也只记一行日志，不让插件整个失效。
+ * 测试里的最小假 ctx 既没有 `effect` 也没有 `get`，两条路径都得能走。
+ */
+function registerGatePrompt(ctx, log, settings) {
+  try {
+    const prompt = typeof ctx.get === 'function' ? ctx.get('systemPrompt') : undefined
+    if (!prompt || typeof prompt.section !== 'function') return () => {}
+    return prompt.section({
+      name: 'tool:turn-gate',
+      order: 206,
+      text: gatePromptText(settings),
+    })
+  } catch (error) {
+    if (error instanceof Error && error.message.includes('already registered')) {
+      log('warn', 'tool:turn-gate 已注册，跳过重复注册')
+      return () => {}
+    }
+    log('warn', '系统提示段注册失败，门禁照常工作', { error: String(error) })
+    return () => {}
+  }
+}
+
 export function apply(ctx, config) {
   const settings = normalizeConfig(config)
   // 默认落点按当前用户算 —— 原来写死了 `C:\Users\user\...`，换台机器就写不动，
@@ -183,6 +229,15 @@ export function apply(ctx, config) {
   }
   if (settings.dryRun) {
     log('info', 'dryRun 模式：命中时只记日志，不会 steer 模型')
+  }
+
+  // ---- 系统提示：规则自己带 ----
+  // 只在回合末打回的话，模型在别的工区里要先被拦一次才学会；
+  // 把规则提前写进提示，换哪个工作区都不用重新学。
+  if (typeof ctx.effect === 'function') {
+    ctx.effect(() => registerGatePrompt(ctx, log, settings), 'dsh-turn-gate: prompt section')
+  } else {
+    registerGatePrompt(ctx, log, settings)
   }
 
   /** 每个 Session 一份本回合状态。WeakMap：会话对象回收后状态自动消失。 */
@@ -207,7 +262,7 @@ export function apply(ctx, config) {
    * 门禁用的是 `agent/turn-stopping`，压根不需要它。不补的话每轮都要报一次 warn ——
    * 天天喊狼来了，真出事那次就没人看了。
    */
-  const IGNORED_EVENTS = new Set(['assistant/attempt', 'turn/end'])
+  const IGNORED_EVENTS = new Set(['assistant/attempt', 'turn/end', 'tool/ptc-dispatch-start', 'tool/ptc-dispatch'])
 
   ctx.on('agent/created', (payload) => {
     try {

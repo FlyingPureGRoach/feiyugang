@@ -12,18 +12,19 @@
 
 飞鱼港管验收。名字取自渔港 —— 船进港要查验，鱼获合不合格不是船长自己说了算。
 
-## 六个包
+## 五个包
 
 | 包 | 干什么 | 测试 |
 |---|---|---|
-| **[dsh-turn-gate](packages/dsh-turn-gate)** | 完成门禁 + 每轮证据 + 维护日志注入 + 文档归属核验 + 新会话报文档长度 + 收工对版本号。**主推**，治长任务漂移 | 345 |
+| **[dsh-turn-gate](packages/dsh-turn-gate)** | 完成门禁 + 每轮证据 + 维护日志注入 + 文档归属核验 + 新会话报文档长度 + 收工对版本号。**主推**，治长任务漂移 | 396 |
 | **[dsh-tool-scope](packages/dsh-tool-scope)** | 按会话目录把工具收窄成 code / doc / all 三档 | 112 |
-| **[dsh-html-fence](packages/dsh-html-fence)** | 把标了 `html` 的代码块渲染成沙箱里的活网页：图表、卡片、滑块都在对话里 | 33 |
-| **[dsh-bookkeeping](packages/dsh-bookkeeping)** | 对话式记账：记一笔、查月账、管预算 | 63 |
+| **[dsh-html-fence](packages/dsh-html-fence)** | 把标了 `html` 的代码块渲染成沙箱里的活网页：图表、卡片、滑块都在对话里 | 38 |
 | **[dsh-light-tool](packages/dsh-light-tool)** | DLT 工具链：每轮花费与余额、PDF·Word·Excel 读写、编译环境表、直接执行程序 | 31 |
-| **[dsh-agent-md](packages/dsh-agent-md)** | 用 `AGENT.md` 给会话装人格与规矩 | 38 |
+| **[dsh-agent-md](packages/dsh-agent-md)** | 用 `AGENT.md` 给会话装人格与规矩（来源 wwsmiler1-bit/dsh-agent-md，只做镜像） | 38 |
 
-六个包都能单独装、单独用。合起来是一套：门禁管「敢不敢说完成」，工具收窄管「有没有多余的手」，网页渲染管「说得清不清楚」，人格管「说话像不像个人」。
+五个包都能单独装、单独用。合起来是一套：门禁管「敢不敢说完成」，工具收窄管「有没有多余的手」，网页渲染管「说得清不清楚」，人格管「说话像不像个人」。
+
+> `dsh-bookkeeping`（对话式记账，来自 JohnXu22786/bookkeeping）与本项目无关，已移出这个镜像。
 
 ## dsh-turn-gate：它到底怎么拦
 
@@ -96,7 +97,7 @@ git clone --depth 1 https://github.com/FlyingPureGRoach/feiyugang.git
 
 ## 跑测试
 
-六个包都是零构建的纯 JS，拉下来直接跑（需要 Node 22+）：
+五个包都是零构建的纯 JS，拉下来直接跑（需要 Node 22+）：
 
 ```bash
 node --test --test-isolation=none packages/dsh-turn-gate/tests/*.test.mjs
@@ -104,12 +105,6 @@ node --test packages/dsh-tool-scope/tests/*.test.mjs
 node --test packages/dsh-html-fence/tests/*.test.mjs
 node --test packages/dsh-agent-md/tests/*.test.js
 node --test --test-isolation=none packages/dsh-light-tool/tests/*.test.mjs
-```
-
-`dsh-bookkeeping` 的测试要装依赖（`better-sqlite3`）：
-
-```bash
-cd packages/dsh-bookkeeping && pnpm install && node --test tests/*.test.mjs
 ```
 
 沙箱环境里 `node --test` 会因 spawn 子进程被拒而报 `EPERM`，这种情况加 `--test-isolation=none` 单进程跑。
@@ -188,9 +183,8 @@ feiyugang/
 │   ├── dsh-turn-gate/     完成门禁（主推）
 │   ├── dsh-tool-scope/    工具档位
 │   ├── dsh-html-fence/    对话里的活网页
-│   ├── dsh-bookkeeping/   记账
 │   ├── dsh-light-tool/    DLT 工具链
-│   └── dsh-agent-md/      AGENT.md 人格
+│   └── dsh-agent-md/      AGENT.md 人格（来源 wwsmiler1-bit）
 ├── skills/
 │   └── feiyugang-workspace/  工作区标准（配套 skill）
 │       ├── SKILL.md          六文件标准与用法
@@ -207,12 +201,11 @@ feiyugang/
 
 ## 许可与来源
 
-整体 MIT。其中三个包是收编 / 移植来的，版权与来源照原样保留：
+整体 MIT。其中两个包是收编 / 移植来的，版权与来源照原样保留：
 
 | 包 | 来源 | 版权 |
 |---|---|---|
-| `dsh-bookkeeping` | 收编自社区记账插件（上游已归档） | Copyright (c) 2026 dsh-bookkeeping contributors |
 | `dsh-light-tool` | fork 自 DLT（DeepSeek Light Tool） | Copyright (c) 2026 L2959159224@Outlook.com |
-| `dsh-agent-md` | 上游人格配置插件 | Copyright (c) 2026 smile |
+| `dsh-agent-md` | 上游人格配置插件（wwsmiler1-bit/dsh-agent-md） | Copyright (c) 2026 smile |
 
 `dsh-turn-gate`、`dsh-tool-scope`、`dsh-html-fence` 是本仓库原创。

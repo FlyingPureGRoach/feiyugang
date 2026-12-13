@@ -2,6 +2,16 @@
 
 本仓库的发版记录。每个包的详细改动在各包自己的 `CHANGELOG.md` 里。
 
+## v1.12.0 — 2026-12-13
+
+**turn-gate 补到 1.12.5、html-fence 补到 1.2.0；`dsh-bookkeeping` 移出镜像**
+
+- **dsh-turn-gate 1.12.5** —— 规则由插件自己注入系统提示（`tool:turn-gate`，order 206），不再只写在某个工作区的 `AGENT.md` 里；`tool/ptc-dispatch-start`、`tool/ptc-dispatch` 进忽略表，不再刷「不认识的事件名」warn。396 条测试。
+- **dsh-html-fence 1.2.0** —— 渲染说明由插件自己注入（`tool:html-fence`，order 205）：前缀写 `html`、自包含、上限 900px、流式渲染时不出块。38 条测试。
+- **`dsh-bookkeeping` 移出** —— 对话式记账来自 JohnXu22786/bookkeeping，与飞鱼港无关，不再随镜像分发（git 历史里仍可找回）。
+
+镜像内跑测试：turn-gate **396/396**、html-fence **38/38** 全过。
+
 ## v1.11.0 — 2026-12-06
 
 **把镜像从 turn-gate 1.7.1 补齐到 1.11.0，light-tool 补到 1.0.6**
