@@ -8,7 +8,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 
-import { apply, name } from '../index.js'
+import { apply, inject, name } from '../index.js'
 
 /** 最小的假 ctx：effect 立即执行并返回 disposer，get 按名字取服务。 */
 function fakeCtx({ services = {} } = {}) {
@@ -26,6 +26,14 @@ function fakeCtx({ services = {} } = {}) {
 
 test('插件名固定为 html-fence', () => {
   assert.equal(name, 'html-fence')
+})
+
+test('声明了 systemPrompt 依赖（没它就会被加载时序静默吞掉）', () => {
+  assert.ok(Array.isArray(inject), 'inject 必须是数组')
+  assert.ok(
+    inject.includes('systemPrompt'),
+    '必须声明 systemPrompt 依赖：本包在 bundle 里排得早，不声明时 apply 拿不到服务，注入会被静默跳过',
+  )
 })
 
 test('往 systemPrompt 注册一段带围栏说明的段', () => {

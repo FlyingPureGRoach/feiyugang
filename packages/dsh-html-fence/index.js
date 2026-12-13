@@ -16,6 +16,16 @@
 export const name = 'html-fence'
 
 /**
+ * 声明式依赖：cordis 会等 `systemPrompt` 服务就绪之后才调 `apply`。
+ *
+ * 不声明就会踩时序：本包在 profile 的 bundle 里排得比 systemPrompt 早，
+ * apply 那一刻 `ctx.get('systemPrompt')` 是 undefined，注入被静默跳过 ——
+ * 渲染照旧、说明书永远缺席、还不报错。2026-12-13 的 1.2.0 就是这么丢的：
+ * 代码没错，注册也没报错，系统提示里一段都没出现。
+ */
+export const inject = ['systemPrompt']
+
+/**
  * 系统提示里的说明书。改这里 = 改模型看到的东西。
  *
  * 只写「什么时候用、硬限制、有什么类名」三件，不写实现细节 —— 这是一份
@@ -38,8 +48,8 @@ const PROMPT_TEXT = [
 export function apply(ctx) {
   ctx.effect(() => {
     try {
-      // 可选依赖：没有 systemPrompt 服务的宿主里，渲染照常工作，只是少了说明。
-      const prompt = ctx.get('systemPrompt')
+      // inject 已声明，正常宿主走到这里服务必然就绪；get 兜底只是防老宿主。
+      const prompt = ctx.systemPrompt ?? (typeof ctx.get === 'function' ? ctx.get('systemPrompt') : undefined)
       if (!prompt || typeof prompt.section !== 'function') return () => {}
       // order 205：排在 DLT（140）之后、人格（260）之前 —— 先是能力，再说你是谁。
       return prompt.section({
