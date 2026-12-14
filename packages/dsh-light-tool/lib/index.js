@@ -469,11 +469,8 @@ class DltService extends TypertRemoteService {
       if (stat !== undefined && stat.size > 256 * 1024) {
         renameSync(logPath, `${logPath}.1`)
       }
-      appendFileSync(
-        logPath,
-        `${new Date().toISOString()} [warn] 找不到 dsh-token-meter 的 turn-usage 模块（试过 ${candidates.length} 条路径），每轮用量折叠不可用\n`,
-        'utf8',
-      )
+      const logLine = `${new Date().toISOString()} [warn] 找不到 dsh-token-meter 的 turn-usage 模块（试过 ${candidates.length} 条路径），每轮用量折叠不可用\n`
+      appendFileSync(logPath, logLine, 'utf8')
     } catch { /* 落盘失败不影响功能，上面那行宿主 logger 已经报过 */ }
     this._deriveTurnUsage = null
     this._deriveTurnUsageSource = null

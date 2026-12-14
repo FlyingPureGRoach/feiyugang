@@ -268,23 +268,19 @@ $node = "C:\apps\dsh\resources\runtime\primary-runtime\dependencies\node\bin\nod
 & $node tests\client-load.test.mjs
 ```
 
-**本机实测（2026-12-02）**：
+**本机实测（2026-12-14）**：
 
 | 套 | 结果 |
 |---|---|
-| `doc-engine` | 22 通过 / 0 失败 |
-| `core` | 21 通过 / 0 失败 / **7 跳过**（本机没装 VS、Office） |
-| `env-paths` | 10 通过 / 0 失败 / **2 跳过**（同上） |
-| `switch` | 7 通过 / 0 失败 |
-| `client-load` | 31 项断言全过 |
-| `host` | **跑不了**，原因见下 |
+| `test-all.mjs` 自动跑的 7 个文件 | **全过，94 项**（含 `core` 28 项通过 / 0 失败 / 7 跳过、`env-paths` 10 项通过 / 0 失败 / 2 跳过；跳过是本机没装 VS、Office） |
+| `host` | 手工测试，不在自动发现里；需宿主环境，原因见下 |
 
-合计 91 项通过。**跳过不是失败**：那 9 条要真编一个 C 程序、真调 Word/Excel COM，
+**跳过不是失败**：那 9 条要真编一个 C 程序、真调 Word/Excel COM，
 机器上没装这套工具就没法验，测试会写明缺哪条路径再跳过——`pass / fail / skip` 三个数合起来看才准。
 
-`host` 这套跑不了，跟路径无关：它 `import('@deepseek-ai/cordis')` 拿宿主包，
+`host` 这套不参与自动测试，跟路径无关：它 `import('@deepseek-ai/cordis')` 拿宿主包，
 而当前是 asar 打包安装，profile 的 `node_modules\@deepseek-ai` 里只有 `cosmokit` + `schemastery`，
-宿主包不在其中。要跑它，得先按上面「从源码挂载」第 0 步把宿主包 junction 进来。
+宿主包不在其中；自动发现也已跳过 `tests/manual/`。要跑它，得先按上面「从源码挂载」第 0 步把宿主包 junction 进来。
 
 第 3、6 套还要注意：`host` 按导入方真实路径解析裸包名，**必须从 profile 目录运行**；
 而且它会真起 `cl.exe` / Office COM / 联网抓价，**别在受限沙箱里跑**（子进程管道会被拦，报 `spawn EPERM`，

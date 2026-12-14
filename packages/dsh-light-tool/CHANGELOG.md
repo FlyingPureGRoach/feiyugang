@@ -1,5 +1,28 @@
 # Changelog
 
+## 1.0.7 — 2026-12-14
+
+**1214：计费别名补全、高峰判定认法定节假日、落盘日志补级别。**
+
+### 一、`deepseek-flash` 升级到 DeepSeek-V4.1-Flash-1214
+
+官网口径：调用名仍是 `deepseek-flash`，计费表仍是 flash / v4-pro 两列，价格不变
+（flash 空闲/高峰：缓存命中 0.02/0.04、未命中 1/2、输出 4/8 元/百万 tokens）。
+`MODEL_ALIASES` 补 `deepseek-v4.1-flash-1214`、`deepseek-v4.1-flash` → `deepseek-flash`；
+旧名 `deepseek-v4-flash` / `deepseek-v4-flash-vision-exp` 仍映射到 Flash（官网说请求由 1214 提供服务并按 Flash 计费）。
+
+### 二、高峰判定认中国法定节假日
+
+- `peakBand` 加入 2026、2027 年国务院办公厅放假安排：周一至周五遇法定节假日全天按空闲；周末及法定节假日全天空闲（含调休上班的周末，按官网「包括周末」口径）。
+- 超出表覆盖年份（如 2030）时 `priceUsage` 给一条 warning，不悄悄按普通工作日算。每年 11 月前后国务院发下一年的安排，届时补表。
+- `peakRule` 文案同步成官网口径「周一至周五（不含中国法定节假日）」。
+
+### 三、修复落盘日志缺级别前缀
+
+`lib/index.js` 里找不到 `dsh-token-meter` 的降级日志原先 `appendFileSync(` 单独一行，级别 `[warn]` 在下一行，被 `silent-failure.test.mjs` 判红。改成先拼带 `[warn]` 的 `logLine` 再写盘。
+
+测试：`core.test.mjs` 补 3 条（2026/2027 节假日 10 个边界、1214 别名按 Flash 计费、未收录年份 warning），core 28 过 / 0 挂 / 7 跳过；light-tool 自动测试 7 个文件全过、94 项（2026-12-14 本机实测）。
+
 ## 1.0.6 — 2026-12-05
 
 **补上一直缺的两件：`scripts.test` 是空的、链接期没人看过。** 运行代码一行没改。

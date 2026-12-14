@@ -669,9 +669,15 @@ export async function htmlToPdf({ source, target, timeoutMs = 120000 }) {
 
 export const PRICING_URL = 'https://api-docs.deepseek.com/zh-cn/quick_start/pricing'
 
-/** 旧模型名 / 别名 → 计费模型。官网明确：v4-flash 与 vision-exp 已下线，按 Flash 计费。 */
+/**
+ * 旧模型名 / 别名 → 计费模型。官网（2026-12-14）：deepseek-flash 已升级为
+ * DeepSeek-V4.1-Flash-1214，调用名与价格不变；v4-flash / vision-exp 仍可调用，
+ * 请求由 V4.1-Flash-1214 提供服务并按 Flash 计费。计费表仍只有 flash / v4-pro 两列。
+ */
 export const MODEL_ALIASES = {
   'deepseek-flash': 'deepseek-flash',
+  'deepseek-v4.1-flash-1214': 'deepseek-flash',
+  'deepseek-v4.1-flash': 'deepseek-flash',
   'deepseek-v4-flash': 'deepseek-flash',
   'deepseek-v4-flash-vision-exp': 'deepseek-flash',
   'deepseek-v4.1-flash-expires-on-0910': 'deepseek-flash',
@@ -805,16 +811,55 @@ export function parsePricing(html, meta = {}) {
     fetchedAt: meta.fetchedAt || new Date().toISOString(),
     modelIds,
     models,
-    peakRule: '北京时间周一至周五 9:00-12:00 与 14:00-18:00 为高峰档；其余为空闲档（空闲价为高峰价的一半）。',
+    peakRule: '北京时间周一至周五（不含中国法定节假日）9:00-12:00 与 14:00-18:00 为高峰档；其余时段，包括周末及中国法定节假日全天为空闲档（空闲价为高峰价的一半）。',
     note: meta.note || '单价来自 DeepSeek 官方定价页（中文），仅用于本地估算，实际扣费以平台账单为准。',
+  }
+}
+
+/**
+ * 中国法定节假日放假日期（国务院办公厅通知），只列放假的日子。
+ * 官网口径：周一至周五「不含中国法定节假日」才可能是高峰，周末及法定节假日全天空闲。
+ * 调休上班的周六/周日照官网「包括周末全天空闲」仍按空闲。每年 11 月前后国务院发下一年安排，需补表。
+ * 2026：国办发明电〔2025〕7号；2027：国办发明电〔2026〕10号。
+ */
+const HOLIDAY_RANGES = {
+  2026: [
+    ['2026-01-01', '2026-01-03'], // 元旦
+    ['2026-02-15', '2026-02-23'], // 春节
+    ['2026-04-04', '2026-04-06'], // 清明
+    ['2026-05-01', '2026-05-05'], // 劳动节
+    ['2026-06-19', '2026-06-21'], // 端午
+    ['2026-09-25', '2026-09-27'], // 中秋
+    ['2026-10-01', '2026-10-07'], // 国庆
+  ],
+  2027: [
+    ['2027-01-01', '2027-01-03'], // 元旦
+    ['2027-02-05', '2027-02-13'], // 春节
+    ['2027-04-03', '2027-04-05'], // 清明
+    ['2027-05-01', '2027-05-05'], // 劳动节
+    ['2027-06-09', '2027-06-09'], // 端午
+    ['2027-09-15', '2027-09-15'], // 中秋
+    ['2027-10-01', '2027-10-07'], // 国庆
+  ],
+}
+const HOLIDAY_YEARS = Object.keys(HOLIDAY_RANGES).map(Number)
+const STATUTORY_HOLIDAYS = new Set()
+for (const ranges of Object.values(HOLIDAY_RANGES)) {
+  for (const [from, to] of ranges) {
+    const end = Date.parse(`${to}T00:00:00Z`)
+    for (let t = Date.parse(`${from}T00:00:00Z`); t <= end; t += 24 * 3600 * 1000) {
+      STATUTORY_HOLIDAYS.add(new Date(t).toISOString().slice(0, 10))
+    }
   }
 }
 
 /** 判断某个时刻是否处于高峰档（北京时间 = UTC+8，无夏令时）。 */
 export function peakBand(at = Date.now()) {
   const beijing = new Date(new Date(at).getTime() + 8 * 3600 * 1000)
+  if (!Number.isFinite(beijing.getTime())) return false
   const day = beijing.getUTCDay() // 0=周日
   if (day === 0 || day === 6) return false
+  if (STATUTORY_HOLIDAYS.has(beijing.toISOString().slice(0, 10))) return false
   const hour = beijing.getUTCHours() + beijing.getUTCMinutes() / 60
   return (hour >= 9 && hour < 12) || (hour >= 14 && hour < 18)
 }
@@ -907,6 +952,10 @@ export function priceUsage(usage, context = {}, table) {
 
   if (routeModels.length > 1) {
     result.warnings.push(`本轮经过多个模型路由（${routeModels.join(' / ')}），token 无法按路由拆分，按「${candidate}」近似计价。`)
+  }
+  const beijingYear = new Date(new Date(at).getTime() + 8 * 3600 * 1000).getUTCFullYear()
+  if (Number.isFinite(beijingYear) && !HOLIDAY_YEARS.includes(beijingYear)) {
+    result.warnings.push(`${beijingYear} 年的中国法定节假日表尚未收录，只按周末和时段判断高峰/空闲，节假日当天可能算错，请更新 dsh-light-tool。`)
   }
 
   if (billing && table && table.models && table.models[billing]) {

@@ -201,6 +201,24 @@ await check('高峰/空闲边界', () => {
   if (wrong.length) throw new Error('判定错误: ' + wrong.map(([at, want, label], i) => `${label} 期望 ${want}`).join('; '))
   return `${cases.length}/${cases.length} 个边界全部正确`
 })
+await check('法定节假日全天按空闲档（2026/2027 国务院安排）', () => {
+  const bj = (y, mo, d, h, mi) => Date.UTC(y, mo - 1, d, h - 8, mi)
+  const cases = [
+    [bj(2026, 1, 1, 10, 0), false, '元旦 周四 10:00 空闲'],
+    [bj(2026, 2, 16, 10, 0), false, '春节 周一 10:00 空闲'],
+    [bj(2026, 2, 24, 10, 0), true, '春节假期结束后的周二 10:00 高峰'],
+    [bj(2026, 2, 14, 10, 0), false, '调休上班的周六 10:00 仍按周末空闲'],
+    [bj(2026, 5, 1, 15, 0), false, '劳动节 周五 15:00 空闲'],
+    [bj(2026, 10, 1, 10, 0), false, '国庆节 周四 10:00 空闲'],
+    [bj(2026, 12, 14, 10, 0), true, '普通工作日 周一 10:00 高峰'],
+    [bj(2027, 2, 5, 10, 0), false, '2027 春节除夕 周五 10:00 空闲'],
+    [bj(2027, 6, 9, 15, 0), false, '2027 端午 周三 15:00 空闲'],
+    [bj(2027, 10, 1, 10, 0), false, '2027 国庆 周五 10:00 空闲'],
+  ]
+  const wrong = cases.filter(([at, want]) => core.peakBand(at) !== want)
+  if (wrong.length) throw new Error('节假日判定错误: ' + wrong.map(([, want, label]) => `${label} 期望 ${want}`).join('; '))
+  return `${cases.length}/${cases.length} 个节假日/调休边界全部正确`
+})
 
 // ── 4. 成本计算（第 1 项） ──────────────────────────────────────────────────
 section('人民币成本计算（第 1 项）')
@@ -233,6 +251,18 @@ await check('旧模型名映射到 flash（官网已下线说明）', () => {
   if (r.billingModel !== 'deepseek-flash') throw new Error('未映射到 deepseek-flash')
   if (Math.abs(r.cost - 1) > 1e-9) throw new Error(`期望 1 元，实得 ${r.cost}`)
   return `${r.billingModel} / ${r.cost} 元`
+})
+await check('新版本名 deepseek-v4.1-flash-1214 归到 deepseek-flash 并按 Flash 价计费', () => {
+  const r = core.priceUsage({ uncachedInputTokens: 1e6 }, { routes: [{ model: 'deepseek-v4.1-flash-1214' }], at: PEAK }, table)
+  if (r.billingModel !== 'deepseek-flash') throw new Error('未映射到 deepseek-flash')
+  if (Math.abs(r.cost - 2) > 1e-9) throw new Error(`期望 2 元，实得 ${r.cost}`)
+  return `${r.billingModel} / ${r.cost} 元`
+})
+await check('超出节假日表覆盖年份：给 warning，不悄悄按普通工作日算', () => {
+  const r = core.priceUsage({ uncachedInputTokens: 1e6 }, { routes: [{ model: 'deepseek-flash' }], at: Date.UTC(2030, 0, 7, 2, 0) }, table)
+  if (r.band !== 'peak') throw new Error('2030-01-07 周一北京 10:00 应为高峰（未收录年份只能先按时段判）')
+  if (!r.warnings.some((w) => w.includes('2030') && w.includes('节假日'))) throw new Error('未给出缺少节假日表的警告：' + JSON.stringify(r.warnings))
+  return r.warnings[0]
 })
 await check('未知模型：不静默算成 0，而是给 warning', () => {
   const r = core.priceUsage({ uncachedInputTokens: 1e6 }, { routes: [{ model: 'gpt-9-ultra' }], at: OFFPEAK }, table)
