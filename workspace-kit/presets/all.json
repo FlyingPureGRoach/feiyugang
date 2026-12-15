@@ -1,0 +1,12 @@
+{
+  "id": "all",
+  "description": "全功能工作区：核心入口 + 知识树 + 决策账",
+  "modules": ["core", "links", "limits", "knowledge", "decisions"],
+  "limits": {
+    "agentMaxChars": 8000,
+    "handoffMaxChars": 2500,
+    "activeDecisionMax": 50,
+    "activeDecisionMaxChars": 80000,
+    "eventMonthMaxFiles": 500
+  }
+}

@@ -26,6 +26,12 @@
 
 > `dsh-bookkeeping`（对话式记账，来自 JohnXu22786/bookkeeping）与本项目无关，已移出这个镜像。
 
+## 通用工作区底座（workspace-kit，第一阶段）
+
+仓库里的 [`workspace-kit/`](workspace-kit/README.md) 不是 DSH 插件，而是给普通项目用的工作区底座：一个 `workspace.json`、自动生成的知识/决策索引与交接状态块、不可变事件流水，以及 `verify` / `doctor` 体检。目标是让规则短、交接短、一条事实只写一处，任何项目不装 DSH 也能用。
+
+当前版本 `0.1.0`，已有 19 条自动测试（`cd workspace-kit && node --test tests/*.test.mjs`）；还没接入 `deep_one` 的日常脚本，后续补齐 `ws bump`、`ws archive`、旧账迁入和 DSH 适配器。
+
 ## dsh-turn-gate：它到底怎么拦
 
 轮次真正关闭前，插件查三件事：

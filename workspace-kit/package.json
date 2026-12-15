@@ -1,0 +1,16 @@
+{
+  "name": "@feiyugang/workspace-kit",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "飞鱼港通用工作区底座：单真源、短交接、可校验、可恢复",
+  "engines": {
+    "node": ">=22"
+  },
+  "bin": {
+    "ws": "./ws.mjs"
+  },
+  "scripts": {
+    "test": "node --test tests/*.test.mjs"
+  }
+}

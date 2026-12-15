@@ -1,0 +1,9 @@
+{
+  "id": "minimal",
+  "description": "只要核心入口和基本校验的最小工作区",
+  "modules": ["core", "links", "limits"],
+  "limits": {
+    "agentMaxChars": 8000,
+    "handoffMaxChars": 2000
+  }
+}

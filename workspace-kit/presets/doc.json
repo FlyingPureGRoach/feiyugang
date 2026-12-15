@@ -1,0 +1,12 @@
+{
+  "id": "doc",
+  "description": "文档工作区：核心入口 + 知识树 + 决策账（交接可稍长）",
+  "modules": ["core", "links", "limits", "knowledge", "decisions"],
+  "limits": {
+    "agentMaxChars": 8000,
+    "handoffMaxChars": 3000,
+    "activeDecisionMax": 40,
+    "activeDecisionMaxChars": 60000,
+    "eventMonthMaxFiles": 500
+  }
+}
