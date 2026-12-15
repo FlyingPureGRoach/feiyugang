@@ -30,7 +30,7 @@
 
 仓库里的 [`workspace-kit/`](workspace-kit/README.md) 不是 DSH 插件，而是给普通项目用的工作区底座：一个 `workspace.json`、自动生成的知识/决策索引与交接状态块、不可变事件流水，以及 `verify` / `doctor` 体检。目标是让规则短、交接短、一条事实只写一处，任何项目不装 DSH 也能用。
 
-当前版本 `0.1.0`，已有 19 条自动测试（`cd workspace-kit && node --test tests/*.test.mjs`）；还没接入 `deep_one` 的日常脚本，后续补齐 `ws bump`、`ws archive`、旧账迁入和 DSH 适配器。
+当前版本 `0.2.0`，已有 21 条自动测试（`cd workspace-kit && node --test tests/*.test.mjs`）；支持事件按月份归档、失效决策归档（只移动不删除）。还没接入 `deep_one` 的日常脚本，后续补齐 `ws bump`、旧账迁入和 DSH 适配器。
 
 ## dsh-turn-gate：它到底怎么拦
 

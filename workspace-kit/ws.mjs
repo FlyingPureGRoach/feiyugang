@@ -5,11 +5,11 @@ import { WorkspaceError, errorMessage, fail } from './lib/errors.mjs';
 import { loadConfig, loadConfigForDoctor, kitVersion, listPresets } from './lib/config.mjs';
 import { parseDateOption, todayString, addEvent, listEvents } from './lib/events.mjs';
 import {
-  runGenerate, runVerify, runDoctor, runDoctorWithoutConfig, runStatus, initWorkspace
+  runGenerate, runVerify, runArchive, runDoctor, runDoctorWithoutConfig, runStatus, initWorkspace
 } from './lib/engine.mjs';
 
-const BOOLEAN_FLAGS = new Set(['adopt', 'json', 'help', 'version']);
-const VALUE_FLAGS = new Set(['root', 'preset', 'name', 'now', 'actor', 'stream']);
+const BOOLEAN_FLAGS = new Set(['adopt', 'json', 'help', 'version', 'no-events', 'no-decisions']);
+const VALUE_FLAGS = new Set(['root', 'preset', 'name', 'now', 'actor', 'stream', 'before']);
 
 function usage() {
   return `飞鱼港 · 通用工作区底座（workspace-kit ${kitVersion()}）
@@ -25,6 +25,8 @@ function usage() {
   event add <流水> <类型> [JSON内容] [--actor 名字]
       追加一条不可变事件文件（tests.run 会同时写测试快照）
   event list [--stream 流水]
+  archive [--before YYYY-MM] [--no-events] [--no-decisions]
+      只移动不删除：把该月份之前的事件移到归档区，把已失效决策移到 decisions/_archive/
   status                    看当前状态（只读）
 
 通用参数：
@@ -237,6 +239,29 @@ async function main() {
     if (opts.json) console.log(JSON.stringify(status, null, 2));
     else process.stdout.write(statusText(status));
     return 0;
+  }
+
+  if (command === 'archive') {
+    const ctx = makeCtx(root, opts);
+    const result = await runArchive(ctx, {
+      eventsBefore: opts.before || null,
+      events: !opts['no-events'],
+      decisions: !opts['no-decisions']
+    });
+    const movedDecision = result.moved.some((item) => item.kind === 'decision');
+    let regenerated = null;
+    if (result.ok && movedDecision) {
+      regenerated = await runGenerate(ctx, { adopt: false });
+      if (!regenerated.ok) result.ok = false;
+    }
+    if (opts.json) console.log(JSON.stringify({ ...result, regenerated }, null, 2));
+    else {
+      for (const item of result.moved) console.log(`✓ 已归档（${item.kind === 'event' ? '事件' : '决策'}）：${item.from} → ${item.to}`);
+      for (const finding of result.findings) console.log(`  ✗ [${finding.code}] ${finding.path ? `${finding.path}：` : ''}${finding.message}`);
+      if (result.ok) console.log(result.moved.length > 0 ? `归档完成：移动 ${result.moved.length} 个文件（只移动，不删除）。` : '没有需要归档的内容。');
+      else console.log(`归档未完成：发现 ${result.findings.length} 个问题；目标已存在的文件没有被覆盖。`);
+    }
+    return result.ok ? 0 : 1;
   }
 
   fail('bad-command', `不认识的命令：${command}（用 --help 查看用法）`);

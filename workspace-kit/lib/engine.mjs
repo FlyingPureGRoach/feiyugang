@@ -662,6 +662,77 @@ export async function runVerify(ctx) {
   return { ok, results, findings, verifiedAt };
 }
 
+// ---------- 归档（只移动，不删除） ----------
+
+export async function runArchive(ctx, { eventsBefore = null, events = true, decisions = true } = {}) {
+  const config = ctx.config;
+  const before = eventsBefore || ctx.now.toISOString().slice(0, 7);
+  if (typeof before !== 'string' || !/^\d{4}-(0[1-9]|1[0-2])$/.test(before)) {
+    fail('bad-args', `--before 需要 YYYY-MM 格式的月份，收到：${eventsBefore}`);
+  }
+  const candidates = [];
+  if (events) {
+    const baseRel = config.paths.events;
+    const baseAbs = resolveInside(ctx.root, baseRel);
+    if (fs.existsSync(baseAbs)) {
+      for (const streamDir of fs.readdirSync(baseAbs, { withFileTypes: true }).filter((e) => e.isDirectory()).sort((a, b) => a.name.localeCompare(b.name))) {
+        const streamAbs = path.join(baseAbs, streamDir.name);
+        for (const monthDir of fs.readdirSync(streamAbs, { withFileTypes: true }).filter((e) => e.isDirectory()).sort((a, b) => a.name.localeCompare(b.name))) {
+          if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(monthDir.name) || monthDir.name >= before) continue;
+          const monthAbs = path.join(streamAbs, monthDir.name);
+          for (const rel of walkFiles(monthAbs, '', { maxFiles: 100000 })) {
+            candidates.push({
+              kind: 'event',
+              from: `${baseRel}/${streamDir.name}/${monthDir.name}/${rel}`,
+              to: `${config.paths.archive}/events/${streamDir.name}/${monthDir.name}/${rel}`
+            });
+          }
+        }
+      }
+    }
+  }
+  if (decisions && hasModule(config, 'decisions')) {
+    for (const entry of parseDecisionEntries(ctx)) {
+      if (!entry.valid || entry.status === 'active') continue;
+      candidates.push({
+        kind: 'decision',
+        from: entry.path,
+        to: `${config.paths.decisions}/_archive/${entry.rel}`
+      });
+    }
+  }
+  const findings = [];
+  const seenTargets = new Set();
+  for (const item of candidates) {
+    if (seenTargets.has(item.to)) {
+      findings.push({ code: 'archive-conflict', path: item.to, message: `归档目标重复：${item.to}` });
+      continue;
+    }
+    seenTargets.add(item.to);
+    if (exists(resolveInside(ctx.root, item.to))) {
+      findings.push({ code: 'archive-conflict', path: item.to, message: `归档目标已存在，拒绝覆盖：${item.to}` });
+    }
+  }
+  if (findings.length > 0) return { ok: false, moved: [], findings, eventsBefore: before };
+  const moved = [];
+  for (const item of candidates) {
+    try {
+      const fromAbs = resolveInside(ctx.root, item.from);
+      const toAbs = resolveInside(ctx.root, item.to);
+      if (!isFile(fromAbs)) {
+        findings.push({ code: 'archive-source-missing', path: item.from, message: `待归档文件不存在：${item.from}` });
+        continue;
+      }
+      fs.mkdirSync(path.dirname(toAbs), { recursive: true });
+      fs.renameSync(fromAbs, toAbs);
+      moved.push(item);
+    } catch (error) {
+      findings.push({ code: 'archive-move-failed', path: item.from, message: `移动 ${item.from} 失败：${error.message}` });
+    }
+  }
+  return { ok: findings.length === 0, moved, findings, eventsBefore: before };
+}
+
 // ---------- doctor ----------
 
 function addWarning(list, seen, code, message, extra = {}) {

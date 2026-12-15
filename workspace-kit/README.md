@@ -1,6 +1,6 @@
 # 飞鱼港 · 通用工作区底座（workspace-kit）
 
-> 给任何项目一套能自己核对的工作区：短规则、短交接、一条事实只写一处。当前是第一阶段最小实现（`0.1.0`），先在临时工作区过测试，还没有改 `deep_one` 的日常脚本。
+> 给任何项目一套能自己核对的工作区：短规则、短交接、一条事实只写一处。当前是最小实现（`0.2.0`），先在临时工作区过测试，还没有改 `deep_one` 的日常脚本。
 
 ## 它管什么
 
@@ -20,6 +20,7 @@ node tools/workspace-kit/ws.mjs verify [--now <ISO时间或日期>] [--json]
 node tools/workspace-kit/ws.mjs doctor [--json]
 node tools/workspace-kit/ws.mjs event add <流水> <类型> '<JSON内容>' [--actor 名字]
 node tools/workspace-kit/ws.mjs event list [--stream <流水>]
+node tools/workspace-kit/ws.mjs archive [--before YYYY-MM] [--no-events] [--no-decisions]
 node tools/workspace-kit/ws.mjs status [--json]
 ```
 
@@ -27,6 +28,7 @@ node tools/workspace-kit/ws.mjs status [--json]
 - 事件类型：`tests.run` / `verify.run` / `handoff.update` / `version.change` / `repair` / `note`
 - 退出码：`0` 正常；`1` 校验失败、冲突或提醒；`2` 用法、配置或环境错误。
 - 运行目录不在工作区根时加 `--root <目录>`；通用参数还有 `--now`、`--json`、`--help`、`--version`。
+- `archive` 只移动不删除：默认把 `--now` 所在月份之前的事件文件移到 `_archive_backup/ws-kit/events/`，把 `superseded` / `archived` 的决策移到 `decisions/_archive/`，并刷新决策索引；目标已存在时整批不动，重复执行不会重复移动。
 
 ## 预设
 
@@ -82,11 +84,11 @@ export default {
 node --test tests/*.test.mjs
 ```
 
-Windows 沙箱里子进程 `spawn` 可能报 `EPERM`，测试需要完整权限运行。当前 19 条测试覆盖：四种预设初始化、生成/手改备份/冲突与 `--adopt`、自动状态块保 BOM/CRLF、受限 frontmatter、链接与字数上限、doctor 全链路、配置错误定位、12 个并发事件写入、测试快照失效、故障模块隔离、自定义模块与 provider、自定义路径/嵌套工作区、120 篇叶子规模冒烟。
+Windows 沙箱里子进程 `spawn` 可能报 `EPERM`，测试需要完整权限运行。当前 21 条测试覆盖：四种预设初始化、生成/手改备份/冲突与 `--adopt`、自动状态块保 BOM/CRLF、受限 frontmatter、链接与字数上限、doctor 全链路、配置错误定位、12 个并发事件写入、测试快照失效、故障模块隔离、自定义模块与 provider、自定义路径/嵌套工作区、120 篇叶子规模冒烟，以及事件月底轮转和失效决策归档。
 
 ## 还没做 / 边界
 
 - 旧 `ledger.json` / 旧脚本还没有迁移；`deep_one` 仍在用原来的 `verify.mjs`、`bump.cjs`、`test-all.mjs`、`board.mjs`。
-- `ws bump`、`ws archive`、旧账迁入器、DSH 会话适配器（开始简报/结束检查）和事件归档还未实现。
+- `ws bump`、旧账迁入器、DSH 会话适配器（开始简报/结束检查）还未实现。
 - 项目自定义模块目前按相对路径加载；模板与限额细节以 `presets/*.json` 和 `lib/config.mjs` 为准。
 - 测试数只有真实跑过 `tests.run` 才写快照，不会拿旧数字充数；`verify` 静态对账与 `test-all` 真跑测试保持两份结果。

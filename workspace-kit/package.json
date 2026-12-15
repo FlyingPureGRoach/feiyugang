@@ -1,6 +1,6 @@
 {
   "name": "@feiyugang/workspace-kit",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "description": "飞鱼港通用工作区底座：单真源、短交接、可校验、可恢复",
