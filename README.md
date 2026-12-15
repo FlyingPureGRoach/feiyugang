@@ -26,11 +26,11 @@
 
 > `dsh-bookkeeping`（对话式记账，来自 JohnXu22786/bookkeeping）与本项目无关，已移出这个镜像。
 
-## 通用工作区底座（workspace-kit，第一阶段）
+## 通用工作区底座（workspace-kit）
 
 仓库里的 [`workspace-kit/`](workspace-kit/README.md) 不是 DSH 插件，而是给普通项目用的工作区底座：一个 `workspace.json`、自动生成的知识/决策索引与交接状态块、不可变事件流水，以及 `verify` / `doctor` 体检。目标是让规则短、交接短、一条事实只写一处，任何项目不装 DSH 也能用。
 
-当前版本 `0.2.0`，已有 21 条自动测试（`cd workspace-kit && node --test tests/*.test.mjs`）；支持事件按月份归档、失效决策归档（只移动不删除）。已接入 `deep_one`：旧命令 `verify.mjs`、`bump.cjs`、`board.mjs`、`workspace-report.mjs` 改为薄包装，旧账已迁成带 legacy 来源的事件，DSH 专用检查放在 `tools/ws-modules/` 适配器里。维护与升级见 [`workspace-kit/维护手册.md`](workspace-kit/维护手册.md)。
+当前版本 `0.2.0`，已有 21 条自动测试（`cd workspace-kit && node --test tests/*.test.mjs`）；支持事件按月份归档、失效决策归档（只移动不删除）。已接入 `deep_one`：旧命令 `verify.mjs`、`bump.cjs`、`board.mjs`、`workspace-report.mjs` 改为薄包装，旧账已迁成带 legacy 来源的事件，DSH 专用检查放在 `tools/ws-modules/` 适配器里。其它工作区由配套 skill `feiyugang-workspace` 的 `bootstrap.mjs` 引导接入；维护与升级见 [`workspace-kit/维护手册.md`](workspace-kit/维护手册.md)。
 
 ## dsh-turn-gate：它到底怎么拦
 
@@ -115,26 +115,22 @@ node --test --test-isolation=none packages/dsh-light-tool/tests/*.test.mjs
 
 沙箱环境里 `node --test` 会因 spawn 子进程被拒而报 `EPERM`，这种情况加 `--test-isolation=none` 单进程跑。
 
-## 工作区标准（配套 skill）
+## 工作区底座与配套 skill（feiyugang-workspace）
 
-飞鱼港管「说完成要交证据」。**工作区本身该长什么样**是另一件事，由 skill 管。
+飞鱼港管「说完成要交证据」。**工作区本身该长什么样**是另一件事，由 skill 管：工作区代理进入一个项目时，按 `skills/feiyugang-workspace/` 的指引检查是否接入 `workspace-kit`；没接入就用 `bootstrap.mjs` 把底座放进当前工作区，再按同一套命令维护。
 
-`skills/feiyugang-workspace/` 是一个 DSH skill：任何工作区按同一骨架摆文件，**两个必有 + 四个按需**。
+skill 目录只放两份入口脚本，底座源码在 `workspace-kit/`：
 
-| 文件 | 必有? | 放什么 | 起什么作用 |
-|---|---|---|---|
-| `AGENT.md` | **必有** | 这是什么地方、有什么规矩、别碰什么 | 冷启动第一份 |
-| `交接.md` | **必有** | 做到哪、下一步、待办 | 冷启动第二份 |
-| `knowledge-trees/` | 按需 | 踩过的坑、能复用的经验 | 跨项目查「这错我见过没」 |
-| `logs/` | 按需 | 按天一个文件的流水 | 事后查「某天改了什么」 |
-| `specs/` | 按需 | 方案、工单、审计报告 | 决策依据 |
-| `tools/` | 按需 | 能重复跑的小脚本 | 做事的手 |
+| 文件 | 作用 |
+|---|---|
+| `skills/feiyugang-workspace/SKILL.md` | 工作区代理的入口说明：接入、体检、日常维护、产出位置 |
+| `skills/feiyugang-workspace/bootstrap.mjs` | 给空工作区初始化，或给老工作区只新增底座与配置，不覆盖旧文件 |
+| `skills/feiyugang-workspace/check.mjs` | 只读体检：看底座是否接入、入口文件与 git 是否齐 |
+| `workspace-kit/` | 底座真源：`ws.mjs`、`lib/`、`presets/`、`README.md`、`维护手册.md` |
 
-为什么只有两个必有：任何一次冷启动都必须回答「这是什么地方」和「干到哪了」。缺前者会乱动手，缺后者会干重复活。
+**文件名必须是单数 `AGENT.md`。** DSH 的 agent-md 插件只认 `localNames: ['AGENT.md']`，社区惯用的 `AGENTS.md`（复数）写了也进不了上下文。工作区入口仍是 `AGENT.md` 与 `交接.md`，另外由 `workspace-kit` 管知识叶子、决策、事件流水与自动生成的索引/状态块；一个事实只写一处，旧 `ledger.json` 只作历史档案。
 
-**文件名必须是单数 `AGENT.md`。** DSH 的 agent-md 插件里写死了 `localNames: ['AGENT.md']`，社区惯用的 `AGENTS.md`（复数）写了也进不了上下文——名字错了，整份规矩等于没写。
-
-### 装法
+### skill 装法
 
 把 `skills/feiyugang-workspace/` 整个目录拷到用户 skill 目录：
 
@@ -143,27 +139,34 @@ node --test --test-isolation=none packages/dsh-light-tool/tests/*.test.mjs
 # macOS/Linux: ~/.dsh/skills/feiyugang-workspace/
 ```
 
-拷完重启 DSH 自动扫到，不用改任何配置。
+拷完（或重启 DSH）自动扫到，不用改任何配置。
 
-### 用法
+### 工作区接入
 
-体检（只读，不改文件）：
+进入工作区先体检（只读）：
 
 ```powershell
 node "<DSH_HOME>/skills/feiyugang-workspace/check.mjs" "<工作区目录>"
 ```
 
-退出码 `0` 必备齐 / `1` 缺必备 / `2` 用错。
-
-新工作区一条命令铺好：
+还没接入 `workspace-kit` 时，用 `bootstrap.mjs`（`--kit` 指向飞鱼港仓库的 `workspace-kit/`，或设环境变量 `FEIYUGANG_KIT`）：
 
 ```powershell
-node tools/new-workspace.mjs "<新目录>" --preset code
+node "<DSH_HOME>/skills/feiyugang-workspace/bootstrap.mjs" "<工作区目录>" --preset code --name "<项目名>" --kit "<飞鱼港仓库>/workspace-kit"
 ```
 
-`--preset` 三档：`code` / `doc` / `all`，铺出 `AGENT.md` + `任务树.md` + `.gitignore`，并把工具档位记进 `<DSH_HOME>/tool-scope.json`。
+- 空工作区：走 `ws init` 铺 `AGENT.md`、`交接.md`、`workspace.json` 并生成索引。
+- 老工作区：只新增 `tools/workspace-kit/` 和 `workspace.json`，不改已有 `AGENT.md` / `交接.md` / 索引；随后尝试 `generate` / `verify`，缺自动块、旧索引冲突、字数超限按 `SKILL.md` 的指引只补不删。
+- `--preset`：`minimal`（最小）/ `code`（代码，默认）/ `doc`（文档，交接上限放宽）/ `all`（全都要）。
 
-老工作区**只补不删**：有 `AGENTS.md` 就改名（内容一字节不动）、缺什么补什么、绝不覆盖已有内容。
+接入后日常命令：
+
+```powershell
+node tools/workspace-kit/ws.mjs generate   # 叶子/决策/交接改后重建索引与自动状态块
+node tools/workspace-kit/ws.mjs verify     # 静态核对
+node tools/workspace-kit/ws.mjs doctor     # 收工体检
+node tools/workspace-kit/ws.mjs event add tests tests.run '{"exit":0,"passed":12,"failed":0}'
+```
 
 完整说明见 [skills/feiyugang-workspace/SKILL.md](skills/feiyugang-workspace/SKILL.md)。
 
@@ -192,11 +195,17 @@ feiyugang/
 │   ├── dsh-light-tool/    DLT 工具链
 │   └── dsh-agent-md/      AGENT.md 人格（来源 wwsmiler1-bit）
 ├── skills/
-│   └── feiyugang-workspace/  工作区标准（配套 skill）
-│       ├── SKILL.md          六文件标准与用法
+│   └── feiyugang-workspace/  工作区底座引导（配套 skill）
+│       ├── SKILL.md          接入、体检、日常维护指引
+│       ├── bootstrap.mjs     新/老工作区接入 workspace-kit
 │       └── check.mjs         只读体检
+├── workspace-kit/          通用工作区底座（0.2.0）
+│   ├── ws.mjs              命令行入口
+│   ├── lib/ presets/       引擎、模块、预设
+│   ├── README.md           用法
+│   └── 维护手册.md          维护与升级
 ├── tools/
-│   ├── new-workspace.mjs    给空白目录铺工作区骨架
+│   ├── new-workspace.mjs    旧版骨架脚本（deep_one 仍保留）
 │   └── scrub-paths.mjs      脱敏自查（找残留的本机路径）
 ├── CHANGELOG.md
 ├── LICENSE

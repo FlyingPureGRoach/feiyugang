@@ -1,6 +1,6 @@
 # 飞鱼港 · 通用工作区底座（workspace-kit）
 
-> 给任何项目一套能自己核对的工作区：短规则、短交接、一条事实只写一处。当前是最小实现（`0.2.0`），先在临时工作区过测试，还没有改 `deep_one` 的日常脚本。
+> 给任何项目一套能自己核对的工作区：短规则、短交接、一条事实只写一处。当前版本 `0.2.0`，已在 `deep_one` 落地：旧日常脚本改为薄包装，旧账迁成带 legacy 来源的事件，DSH 专用检查在 `tools/ws-modules/` 适配器里。其它工作区由 `skills/feiyugang-workspace/bootstrap.mjs` 引导接入。
 
 ## 它管什么
 
@@ -86,9 +86,10 @@ node --test tests/*.test.mjs
 
 Windows 沙箱里子进程 `spawn` 可能报 `EPERM`，测试需要完整权限运行。当前 21 条测试覆盖：四种预设初始化、生成/手改备份/冲突与 `--adopt`、自动状态块保 BOM/CRLF、受限 frontmatter、链接与字数上限、doctor 全链路、配置错误定位、12 个并发事件写入、测试快照失效、故障模块隔离、自定义模块与 provider、自定义路径/嵌套工作区、120 篇叶子规模冒烟，以及事件月底轮转和失效决策归档。
 
-## 还没做 / 边界
+## 现在到哪 / 边界
 
-- 旧 `ledger.json` / 旧脚本还没有迁移；`deep_one` 仍在用原来的 `verify.mjs`、`bump.cjs`、`test-all.mjs`、`board.mjs`。
-- `ws bump`、旧账迁入器、DSH 会话适配器（开始简报/结束检查）还未实现。
+- `deep_one` 已接入：`verify.mjs`、`bump.cjs`、`board.mjs`、`workspace-report.mjs` 是调用本底座的薄包装；旧 `ledger.json` 只读存档，166 条旧账已迁成 `legacy` 来源的事件。旧 `tools/new-workspace.mjs` 未改，仍走旧铺法。
+- `ws bump` 还没做，`deep_one` 的版本维护仍由 `tools/bump.cjs` 包装器写 `version.change` / `tests.run` 事件。
+- DSH 会话适配器还在推进：第一、二阶段已做；第三阶段（prompt 钩子先干跑记录，不拦截）尚未开工。
 - 项目自定义模块目前按相对路径加载；模板与限额细节以 `presets/*.json` 和 `lib/config.mjs` 为准。
 - 测试数只有真实跑过 `tests.run` 才写快照，不会拿旧数字充数；`verify` 静态对账与 `test-all` 真跑测试保持两份结果。

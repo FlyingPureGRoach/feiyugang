@@ -30,8 +30,20 @@ const OPTIONAL = [
 
 console.log(`工作区：${target}`)
 console.log('')
-console.log('必有：')
 let missing = 0
+const hasConfig = existsSync(join(target, 'workspace.json'))
+const hasKit = existsSync(join(target, 'tools', 'workspace-kit', 'ws.mjs'))
+console.log('底座（workspace-kit）：')
+if (hasConfig && hasKit) {
+  console.log('  ✓ 已接入 —— 下一步：node tools/workspace-kit/ws.mjs status')
+} else if (!hasConfig && !hasKit) {
+  console.log('  · 未接入 —— 按 SKILL.md 用 bootstrap.mjs 接入；已接入后本项不是必查项')
+} else {
+  console.log('  ✗ 半接入 —— workspace.json 和 tools/workspace-kit/ws.mjs 只存在一个，先问主人再处理')
+  missing++
+}
+console.log('')
+console.log('必有：')
 for (const [name, why] of REQUIRED) {
   const ok = existsSync(join(target, name))
   console.log(`  ${ok ? '✓' : '✗'} ${name.padEnd(14)} ${ok ? why : `缺 —— ${why}`}`)
@@ -69,7 +81,7 @@ for (const [name, why] of OPTIONAL) {
 
 console.log('')
 if (missing === 0) {
-  console.log('结论：必备齐了。')
+  console.log('结论：必备齐了。已接入底座的话，再跑 ws verify / ws doctor 看内容层。')
   process.exit(0)
 }
 console.log(`结论：缺 ${missing} 项必备。补齐即可，别删改已有内容。`)
