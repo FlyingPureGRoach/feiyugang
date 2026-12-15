@@ -1,8 +1,5 @@
 # dsh-agent-md · AGENT.md 人格配置
 
-> **来源**：上游 [wwsmiler1-bit/dsh-agent-md](https://github.com/wwsmiler1-bit/dsh-agent-md)，MIT 许可，
-> 版权归原作者（见 [`LICENSE`](LICENSE)）。本仓库原样收录，未改代码。
-
 给 DeepSeek Harness 装一套「像 VS Code 那样用 Markdown 写模型人格」的机制：
 **全局一份 + 每个项目一份，项目覆盖全局**；既能在设置页里可视化编辑，也能一键
 打开原文件用任何编辑器改。
@@ -113,7 +110,7 @@ git clone https://github.com/wwsmiler1-bit/dsh-agent-md.git "<DSH_HOME>\plugins\
 $node = "<DSH_HOME>\dsh-runtimes\dsh-primary-runtime\dependencies\node\bin\node.exe"
 # 宿主自带的 node 不一定在这个路径，任意 Node 20+ 都能跑下面的脚本
 # 本机实测用的就是这个绝对路径：
-#   node
+#   C:\apps\dsh\resources\runtime\primary-runtime\dependencies\node\bin\node.exe
 
 # 单元 + 冒烟测试（38 项：人格合成/优先级/API/客户端 bundle 注册/渲染与错误边界）
 # ⚠ 必须逐文件跑、带 --test-isolation=none，理由见下
@@ -132,7 +129,7 @@ $node = "<DSH_HOME>\dsh-runtimes\dsh-primary-runtime\dependencies\node\bin\node.
 **本机实测（2026-12-01）**：逐文件跑 **38/38 全过** —— `persona` 28、`client` 5、
 `empty-home` 1、`render` 4。
 
-**为什么必须逐文件跑**：4 个测试文件都会改 `process.env.DSH_HOME`（指向各自的临时目录）。
+**为什么必须逐文件跑**：38 个测试文件都会改 `process.env.DSH_HOME`（指向各自的临时目录）。
 带 `--test-isolation=none` 时所有文件跑在**同一个进程**里，前面的文件把 `DSH_HOME` 改了、
 后面的文件还在用旧值，于是 `persona.test.js` 里那条「DSH 工作区表里的目录必须在清单里」的
 断言会失败（合并跑 38 项里 fail 2）。**这不是产品 bug，是测试文件之间不隔离** ——
@@ -270,7 +267,7 @@ curl.exe -s "http://127.0.0.1:19387/api/agent-md/state"
 | 限制 | 具体表现 | 绕法 |
 |---|---|---|
 | **手改 `agent-md.json` 要重启才认** | 插件只在 `apply()` 时读一次配置 | 用设置页改（当场生效），或改完重启 DSH |
-| **4 个测试文件不能合并跑** | `--test-isolation=none` 下同进程共享 `DSH_HOME`，前一个测试改了环境变量会污染后一个，合并跑 38 项里 fail 2 | 逐文件跑，见「开发与自检」 |
+| **38 个测试文件不能合并跑** | `--test-isolation=none` 下同进程共享 `DSH_HOME`，前一个测试改了环境变量会污染后一个，合并跑 38 项里 fail 2 | 逐文件跑，见「开发与自检」 |
 | **注入正文上限 40000 字符** | 超了截断并提示，不是报错 | 拆成全局 + 项目两段，或精简 |
 | **单文件上限 512 KB** | 写超了拒绝保存 | 同上 |
 | **`localNames` 只认文件名** | 含 `/`、`\`、`..` 的名字直接被丢掉，不报错 | 只写文件名（如 `PERSONA.md`） |

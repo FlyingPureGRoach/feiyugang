@@ -8,33 +8,11 @@
  * 纯逻辑，零宿主依赖 —— fs 由调用方注入，方便在测试里喂假数据。
  */
 
-import { homedir } from 'node:os'
-import { join } from 'node:path'
-
-/**
- * 当前用户的 DSH 家目录。
- *
- * 优先 `$DSH_HOME`，否则 `%USERPROFILE%\.dsh`。**不许写死任何用户名** ——
- * 写死的代价不是「换机器报错」，而是「换机器以后配置一直写在一条不存在的
- * 路径上，而所有失败都被 try/catch 吞掉」，静默断链比崩掉难查得多。
- * @returns {string} 家目录绝对路径。
- */
-export function dshHomeDir() {
-  const raw = typeof process.env.DSH_HOME === 'string' ? process.env.DSH_HOME.trim() : ''
-  return raw.length > 0 ? raw : join(homedir(), '.dsh')
-}
-
-/**
- * 在 DSH 家目录下拼一个文件路径。
- * @param {string} name 文件名。
- * @returns {string} 绝对路径。
- */
-export function dshFilePath(name) {
-  return join(dshHomeDir(), name)
-}
-
 /** 默认位置。宿主按 profile 走，这个路径对所有工作区通用。 */
-export const DEFAULT_STORE_PATH = dshFilePath('tool-scope.json')
+export const DEFAULT_STORE_PATH = 'C:\\Users\\user\\.dsh\\tool-scope.json'
+
+/** 频次默认来源：turn-gate 的证据日志，本机唯一一份逐回合工具调用记录。 */
+export const DEFAULT_USAGE_PATH = 'C:\\Users\\user\\.dsh\\turn-gate.jsonl'
 
 /** 当前文件格式版本。将来改结构时靠它迁移。 */
 export const STORE_VERSION = 1
@@ -57,12 +35,37 @@ export function pathKey(value) {
     .toLowerCase()
 }
 
+/** 全局禁用名单最多收这么多条 —— 防手改文件塞进海量名字拖慢每次工具调用。 */
+export const MAX_DISABLED = 512
+
 /**
  * 造一个空记忆。解析失败、文件不存在都退到这里。
- * @returns {{ version: number, dirs: Record<string, { preset: string, decidedAt: string }> }}
+ * @returns {{
+ *   version: number,
+ *   dirs: Record<string, { preset: string, decidedAt: string }>,
+ *   disabled: string[],
+ * }}
  */
 export function emptyStore() {
-  return { version: STORE_VERSION, dirs: {} }
+  return { version: STORE_VERSION, dirs: {}, disabled: [] }
+}
+
+/**
+ * 清洗禁用名单：只留非空字符串、trim、去重，最多 MAX_DISABLED 条，按名字排序。
+ * @param {unknown} value 原始字段
+ * @returns {string[]} 清洗后的名单
+ */
+export function cleanDisabled(value) {
+  if (!Array.isArray(value)) return []
+  const seen = new Set()
+  for (const item of value) {
+    if (seen.size >= MAX_DISABLED) break
+    if (typeof item !== 'string') continue
+    const name = item.trim()
+    if (name.length === 0 || name.length > 200) continue
+    seen.add(name)
+  }
+  return [...seen].sort((a, b) => a.localeCompare(b))
 }
 
 /**
@@ -93,6 +96,9 @@ export function parseStore(text, onProblem) {
 
   if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return store
 
+  // 全局禁用名单：可选字段，旧文件没有它 —— 当空名单，不影响原有档位记忆。
+  store.disabled = cleanDisabled(raw.disabled)
+
   const dirs = raw.dirs
   if (dirs === null || typeof dirs !== 'object' || Array.isArray(dirs)) return store
 
@@ -121,7 +127,7 @@ export function serializeStore(store) {
   const keys = Object.keys(store?.dirs ?? {}).sort((a, b) => a.localeCompare(b))
   for (const key of keys) dirs[key] = store.dirs[key]
 
-  return JSON.stringify({ version: STORE_VERSION, dirs }, null, 2) + '\n'
+  return JSON.stringify({ version: STORE_VERSION, dirs, disabled: cleanDisabled(store?.disabled) }, null, 2) + '\n'
 }
 
 /**
@@ -170,7 +176,31 @@ export function rememberPreset(store, cwd, presetId, decidedAt) {
     decidedAt: typeof decidedAt === 'string' ? decidedAt : '',
   }
 
-  return { dirs }
+  return { ...(store ?? {}), version: STORE_VERSION, dirs, disabled: cleanDisabled(store?.disabled) }
+}
+
+/**
+ * 读全局禁用名单。
+ * @param {{ disabled?: string[] } | undefined} store 记忆
+ * @returns {string[]} 禁用名单（已清洗）
+ */
+export function lookupDisabled(store) {
+  return cleanDisabled(store?.disabled)
+}
+
+/**
+ * 设置全局禁用名单，返回**新的**记忆对象（不改原对象）。
+ * @param {object} store 原记忆
+ * @param {unknown} names 工具名数组
+ * @returns {object} 新记忆
+ */
+export function rememberDisabled(store, names) {
+  return {
+    ...(store ?? {}),
+    version: STORE_VERSION,
+    dirs: { ...(store?.dirs ?? {}) },
+    disabled: cleanDisabled(names),
+  }
 }
 
 /**

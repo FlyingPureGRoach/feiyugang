@@ -96,7 +96,7 @@ DSH 里收窄工具只有一个正当手段 —— `ctx.tools.restrict()`：在�
 | 规则 `cwd` 是会话目录的**父目录** | 命中（覆盖整棵子树） |
 | 规则 `cwd` 比会话目录更细（会话在更上层） | 不命中 |
 | 大小写不同、`\` 与 `/` 混用、多写尾斜杠 | 不影响比对，仍命中 |
-| 前缀像但不是一个目录（`demo-other` vs `demo`） | 不命中 |
+| 前缀像但不是一个目录（`deep_one_other` vs `deep_one`） | 不命中 |
 | 多条规则同时命中 | **只取第一条**（写在前面的赢） |
 | 没命中任何规则 | 什么都不做 |
 
@@ -118,7 +118,7 @@ DSH 里收窄工具只有一个正当手段 —— `ctx.tools.restrict()`：在�
 要装到别的 profile，走同样三步：
 
 1. 那个 profile 的 `package.json` 的 `dependencies` 里加一行：
-   `"dsh-tool-scope": "link:E:\\work\\demo\\plugins\\dsh-tool-scope"`
+   `"dsh-tool-scope": "link:E:\\work\\demo\\dsh_plugins\\dsh-tool-scope"`
 2. 同文件 `dsh.profile.bundles` 数组里加一项 `"dsh-tool-scope"`
 3. 重启 DSH
 
@@ -127,7 +127,7 @@ DSH 里收窄工具只有一个正当手段 —— `ctx.tools.restrict()`：在�
 ## 测试
 
 纯逻辑不 import 任何宿主包（`lib/rules.js`、`lib/config.js`、`lib/store.js`、`lib/presets.js`、
-`lib/schema-check.js`），所以能脱离 DSH 直接测。112 个测试文件：
+`lib/schema-check.js`），所以能脱离 DSH 直接测。132 个测试文件：
 
 | 文件 | 测什么 | 项数 |
 |---|---|---|
@@ -138,7 +138,7 @@ DSH 里收窄工具只有一个正当手段 —— `ctx.tools.restrict()`：在�
 | `tests/schema.test.mjs` | `output.schema` 自检（抄宿主的校验规则，0.9.0 加） | 9 |
 
 ```powershell
-$node = "node"
+$node = "C:\apps\dsh\resources\runtime\primary-runtime\dependencies\node\bin\node.exe"
 # 逐个文件跑（沙箱里裸 node --test 会 spawn EPERM）：
 & $node --test --test-isolation=none tests/rules.test.mjs
 & $node --test --test-isolation=none tests/integration.test.mjs

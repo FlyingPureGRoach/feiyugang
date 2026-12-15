@@ -7,15 +7,14 @@
       name: dsh-turn-gate
       config:
         enabled: true
-        # 不写这一行 = 干跑（包内默认 dryRun: true）：命中只记日志、不打回。
-        # 判定是词表启发式，会误杀，所以默认不动真格。先在日志里看一周，觉得准了
-        # 把下面这行取消注释再重启 —— 那时它才会真的把回合打回去。
-        # dryRun: false
+        # 2026-12-01 起真拦过一阵；2026-12-07 按阶段 A 验收要求改回 true ——
+        # 阶段 A 只补观测字段（transcript / observability），判定逻辑一个字没动，
+        # 先只记日志观察，不改变任何回合的放行与打回行为。
+        # 观察期结束、证据齐了再决定是否改回 false 真拦。
+        dryRun: true
         # 说「完成」的回合留一条证据记录，一行一条 JSON。
         recordEvidence: true
-        # evidencePath 留空 = 用当前用户的 DSH 家目录（`$DSH_HOME` 或 `%USERPROFILE%\.dsh`），
-        # 落到 <DSH_HOME>/turn-gate.jsonl。要放别处再填绝对路径。
-        evidencePath: ''
+        evidencePath: 'C:\Users\user\.dsh\turn-gate.jsonl'
         # 1.3.0 起的项目维护日志：从会话目录一路向上找 ledger.json，找到就每轮把
         # 目标 / 不能碰的规矩 / 最近几条注入进来，并把这轮改过的文件记一条日志。
         # 任务规划归任务树，这里只记事实。不想注入就改成 false —— 门禁与证据记录都不受影响。

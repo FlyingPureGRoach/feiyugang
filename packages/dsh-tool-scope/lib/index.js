@@ -27,12 +27,25 @@ import fs from 'node:fs'
 import { Config } from './config.js'
 import { PRESETS, PRESET_IDS, buildFilter, isPresetId } from './presets.js'
 import { buildRestriction, compileRules, findMatch } from './rules.js'
-import { DEFAULT_STORE_PATH, dshFilePath, loadStore, lookupPreset, rememberPreset, saveStore } from './store.js'
+import {
+  DEFAULT_STORE_PATH,
+  DEFAULT_USAGE_PATH,
+  loadStore,
+  lookupDisabled,
+  lookupPreset,
+  rememberDisabled,
+  rememberPreset,
+  saveStore,
+} from './store.js'
+import { countToolUsage, mergeUsage } from './usage.js'
 
 export const name = 'tool-scope'
 
 /** 建会话后多久先试一次（有些宿主那时工具表已就绪）。 */
 const EARLY_TRY_MS = 1200
+
+/** 频次缓存多久。设置页来回点开关时不重复读 1.5MB 的文件。 */
+const USAGE_CACHE_MS = 30_000
 
 /** 同一个会话最多问几次。问不动就放弃，别每轮都烦主人。 */
 const MAX_ASK_ATTEMPTS = 2
@@ -83,7 +96,7 @@ function isUnaskable(error) {
  * `tools` 与 `userQuestions` 故意不写进 inject —— 它们由宿主保证存在，而 inject
  * 里多一个名字就多一个「服务缺失则整个插件不激活」的风险；运行时读不到就跳过。
  */
-export const inject = ['workingDirectory', 'tools', 'userQuestions']
+export const inject = ['workingDirectory', 'tools', 'userQuestions', 'typert']
 
 /**
  * 运行期配置。形状与默认值在 ./config.js —— 那边手写 standard-schema，
@@ -185,12 +198,27 @@ export function apply(ctx, config) {
   /** 现读盘 + 本次问出来的。盘上被删掉的条目就真没了。 */
   const readStore = () => {
     const disk = loadStore(fs, storePath, reportStoreProblem)
-    return { dirs: { ...disk.dirs, ...asked.dirs } }
+    return {
+      version: disk.version,
+      dirs: { ...disk.dirs, ...asked.dirs },
+      disabled: disk.disabled,
+    }
+  }
+
+  /**
+   * 全局禁用名单 —— 设置页里一个个关掉的工具，不分目录，叠加在档位之上。
+   * 缓存成 Set：restrict 每轮都要用、guard 每次工具调用都要用，不能每轮读盘。
+   */
+  let disabledNow = new Set(lookupDisabled(readStore()))
+  /** 重新读盘刷新禁用名单；设置页改完立即调一次。 */
+  const refreshDisabled = () => {
+    disabledNow = new Set(lookupDisabled(readStore()))
+    return disabledNow
   }
 
   const decided = Object.keys(readStore().dirs).length
-  info(ctx, '记忆文件 %s：已记 %d 个目录，%d 条静态规则，新目录%s',
-    storePath, decided, accepted.length, askOnNew ? '会问一次' : '不问（全开）')
+  info(ctx, '记忆文件 %s：已记 %d 个目录，%d 条静态规则，%d 个手动关闭，新目录%s',
+    storePath, decided, accepted.length, disabledNow.size, askOnNew ? '会问一次' : '不问（全开）')
 
   /**
    * 处理一个会话：定档 → 挂限制 → 或者问。
@@ -214,7 +242,7 @@ export function apply(ctx, config) {
       // 0. 已经定过档：直接重挂，不查盘、不再问。
       const decided = chosen.get(session)
       if (decided !== undefined) {
-        const filter = buildFilter(decided, listToolNames(agent))
+        const filter = withDisabled(buildFilter(decided, listToolNames(agent)))
         if (filter === null) return
         attachRestriction(agent, filter, `档位 ${PRESETS[decided].label} @ ${cwd}`, session, true)
         return
@@ -223,7 +251,7 @@ export function apply(ctx, config) {
       // 1. 静态规则最高优先。
       const rule = findMatch(accepted, cwd)
       if (rule !== null) {
-        const filter = buildRestriction(rule)
+        const filter = withDisabled(buildRestriction(rule))
         if (filter === null) return
         if (attachRestriction(agent, filter, `静态规则 ${cwd}`, session)) return
         return
@@ -254,7 +282,7 @@ export function apply(ctx, config) {
       }
 
       if (remembered !== undefined && isPresetId(remembered)) {
-        const filter = buildFilter(remembered, listToolNames(agent))
+        const filter = withDisabled(buildFilter(remembered, listToolNames(agent)))
         if (filter === null) {
           // 连静态名单都没得砍（正常不会发生）—— 下一轮再试。
           warn(ctx, 'cwd=%s 记的是「%s」，但这次没有可砍的工具，下一轮再试', cwd, PRESETS[remembered].label)
@@ -417,6 +445,32 @@ export function apply(ctx, config) {
     }
   }
 
+  /**
+   * 把「设置页里关掉的工具」并进过滤器。
+   *
+   * 为什么放在这一个地方：过滤器有三个来源（静态规则 / 记忆档位 / 本次弹问），
+   * 禁用名单要叠在所有来源上；只改一处就全覆盖，漏改一个来源就是一条漏网。
+   *
+   * @param {{ allow?: string[], deny?: string[], tiers?: { deny: string[] }[] } | null} filter
+   * @returns {{ deny: string[], tiers: { deny: string[] }[], allow?: string[] } | null} 合并后的过滤器
+   */
+  const withDisabled = (filter) => {
+    if (filter === null && disabledNow.size === 0) return null
+    const base = filter === null ? [] : (Array.isArray(filter.deny) ? filter.deny : [])
+    const tiers = Array.isArray(filter?.tiers) && filter.tiers.length > 0
+      ? filter.tiers
+      : [{ deny: base }]
+    const merged = [...new Set([...base, ...disabledNow])]
+    return {
+      ...(filter ?? {}),
+      deny: merged,
+      tiers: tiers.map((tier) => ({
+        ...tier,
+        deny: [...new Set([...(Array.isArray(tier?.deny) ? tier.deny : []), ...disabledNow])],
+      })),
+    }
+  }
+
   const attachRestriction = (agent, filter, reason, session, quiet = false) => {
     const tiers = Array.isArray(filter?.tiers) && filter.tiers.length > 0 ? filter.tiers : [filter]
 
@@ -497,12 +551,16 @@ export function apply(ctx, config) {
         const session = execution?.agent?.session
         if (!session) return undefined
         const presetId = chosen.get(session)
-        if (presetId === undefined) return undefined
-        const deny = staticDeny.get(presetId)
-        if (!deny || deny.size === 0) return undefined
+        const base = presetId === undefined ? undefined : staticDeny.get(presetId)
+        // 设置页关掉的工具不分档位：这个会话还没定档（presetId 为 undefined）也要拦。
+        const deny = new Set([...(base ?? []), ...disabledNow])
+        if (deny.size === 0) return undefined
         const name = execution?.name
         if (typeof name !== 'string' || !deny.has(name)) return undefined
-        return `工具收窄：这个目录选的是「${PRESETS[presetId].label}」档，${name} 在这里不开放`
+        if (base !== undefined && base.has(name)) {
+          return `工具收窄：这个目录选的是「${PRESETS[presetId].label}」档，${name} 在这里不开放`
+        }
+        return `工具收窄：${name} 已在设置页里被手动关闭`
       } catch (error) {
         // 兜底 guard 自己读不了 execution = 第二道闸失灵，收窄只剩 restrict 一层。
         // 这属于「不该发生」，必须出声；但它每次工具调用都跑，只报第一次。
@@ -565,7 +623,7 @@ export function apply(ctx, config) {
             return { ok: false, error: '拿不到这个会话，切换不了' }
           }
           chosen.set(session, wanted)
-          const filter = buildFilter(wanted, listToolNames(agent))
+          const filter = withDisabled(buildFilter(wanted, listToolNames(agent)))
           if (filter === null) {
             return { ok: true, preset: wanted, note: `已切到「${PRESETS[wanted].label}」，这一档什么都不砍` }
           }
@@ -596,10 +654,151 @@ export function apply(ctx, config) {
       // resolveSession 内部已经兜过，这里再兜一层，绝不影响会话。
     }
   })
+
+  // ───────────────────────────────────────────────────────────────────────
+  // 设置页端点（浏览器端 connection.rpc.call('/api', 'tool-scope/<method>')）
+  // ───────────────────────────────────────────────────────────────────────
+
+  /** 频次日志路径：环境变量 > config.usagePath > turn-gate 默认证据文件。 */
+  const usagePathOf = () => {
+    const fromConfig = typeof config?.usagePath === 'string' ? config.usagePath.trim() : ''
+    if (fromConfig.length > 0) return fromConfig
+    const override = process.env.DSH_TOOL_SCOPE_USAGE_PATH
+    if (typeof override === 'string' && override.trim().length > 0) return override
+    return DEFAULT_USAGE_PATH
+  }
+
+  /** 频次缓存：读一次 1.5MB 的日志要几十毫秒，设置页来回点别每次都重读。 */
+  let usageCache = { at: 0, counts: new Map() }
+  const readUsage = () => {
+    const now = Date.now()
+    if (now - usageCache.at < USAGE_CACHE_MS) return usageCache.counts
+    try {
+      usageCache = { at: now, counts: countToolUsage(fs.readFileSync(usagePathOf(), 'utf8')) }
+    } catch {
+      // 日志读不到（还没跑过一回合 / 路径配错）：频次全 0，按名字排 —— 页面照常能用。
+      usageCache = { at: now, counts: new Map() }
+    }
+    return usageCache.counts
+  }
+
+  /**
+   * 插件根作用域看得见哪些工具。
+   *
+   * 设置页不分会话，用宿主根 ctx 的定义表就够了；拿不到就返回空数组 ——
+   * 页面会显示「历史用过但当前不可用」的那部分，仍然能关。
+   * @returns {string[]} 工具名
+   */
+  const currentToolNames = () => {
+    const providers = [
+      () => ctx.tools?.definitions?.(),
+      () => ctx.tools?.schemas?.(),
+    ]
+    for (const provide of providers) {
+      try {
+        const list = provide()
+        if (Array.isArray(list) && list.length > 0) {
+          return list.map((item) => item?.name).filter((item) => typeof item === 'string')
+        }
+      } catch {
+        // 试下一个来源。
+      }
+    }
+    return []
+  }
+
+  /** 设置页要的完整清单：当前可见 + 历史频次，按频次降序。 */
+  const listForSettings = () => mergeUsage(currentToolNames(), readUsage())
+
+  /**
+   * typert 端点的实现类。
+   *
+   * 只在 `@deepseek-ai/dsh-typert-protocol` 能加载时创建 —— 它是「设置页」这一层
+   * 的全部价值，但绝不是插件本体的依赖；拿不到就只少一个页面，收窄照常工作。
+   */
+  const createService = (Base) => new (class extends Base {
+    constructor() {
+      super(ctx, 'tool-scope')
+    }
+
+    /** 全部工具（含频次）+ 当前禁用名单 + 文件位置。 */
+    async list() {
+      return {
+        ok: true,
+        tools: listForSettings(),
+        disabled: [...disabledNow],
+        storePath,
+        usagePath: usagePathOf(),
+      }
+    }
+
+    /**
+     * 写入新的禁用名单并立即生效。
+     * 不重启：改完下一轮 turn/start 重挂 restrict 时就带上新名单；guard 是每次
+     * 工具调用现读 memory，当下立刻拦。
+     * @param {{ tools?: string[] }} input 新名单
+     */
+    async setDisabled(input) {
+      const names = Array.isArray(input?.tools) ? input.tools : []
+      try {
+        const store = rememberDisabled(readStore(), names)
+        if (!saveStore(fs, storePath, store)) {
+          return { ok: false, error: `写不进 ${storePath}（权限或占用），这次没生效` }
+        }
+        disabledNow = new Set(lookupDisabled(store))
+        info(ctx, '设置页：手动关闭 %d 个工具（下一次挂限制起生效）', disabledNow.size)
+        return { ok: true, disabled: [...disabledNow] }
+      } catch (error) {
+        // 读盘/序列化自己炸了：原因原样交回设置页（页面显示红字），不吞。
+        return { ok: false, error: String(error?.message ?? error) }
+      }
+    }
+  })()
+
+  void (async () => {
+    try {
+      let Base
+      try {
+        ({ TypertRemoteService: Base } = await import('@deepseek-ai/dsh-typert-protocol'))
+      } catch (error) {
+        warn(ctx, '没有 typert-protocol，设置页「工具收窄」不注册（插件本体照常）: %o', error)
+        return
+      }
+      if (typeof Base !== 'function') return
+
+      // 与 dsh-light-tool 同款：typert 已在 inject 里声明，直接取属性即可；
+      // 属性缺席（老宿主）时只少这一个页面，插件本体照常。
+      const typert = ctx.typert
+      if (!typert || typeof typert.register !== 'function') {
+        warn(ctx, '宿主没有 typert 服务，设置页「工具收窄」不注册（插件本体照常）')
+        return
+      }
+
+      const service = createService(Base)
+      typert.register({
+        package: 'tool-scope',
+        face: 'host',
+        model: {},
+        schemas: [],
+        invocations: ['list', 'setDisabled'].map((method) => ({
+          id: `tool-scope-${method}`,
+          service: 'tool-scope',
+          namespace: 'tool-scope',
+          method,
+          parameters: [{ name: 'args', wire: 'args', source: 'json', codec: { mode: 'src-json' } }],
+          result: { mode: 'src-json' },
+          invocation: { kind: 'direct' },
+        })),
+      })
+      info(ctx, '设置页端点已注册（tool-scope/list、tool-scope/setDisabled）: %s', service ? 'ok' : '?')
+    } catch (error) {
+      warn(ctx, '注册设置页端点失败（插件本体照常）: %o', error)
+    }
+  })()
 }
 
 /** 自诊断落盘位置。宿主日志我在外面翻不到，排查期只能自己写一份。 */
-const DEBUG_LOG_PATH = dshFilePath('tool-scope-debug.log')
+const DEBUG_LOG_PATH = 'C:\\Users\\user\\.dsh\\tool-scope-debug.log'
 
 /** 落盘上限，超过就停写，免得无限长。 */
 const DEBUG_LOG_LIMIT = 256 * 1024

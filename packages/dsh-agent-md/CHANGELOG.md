@@ -1,5 +1,22 @@
 # 变更记录
 
+## 1.0.1 — 2026-12-06
+
+**补上 `scripts.test`。** 运行代码零改动，只让四个测试文件能被一条命令串起来跑。
+
+- `package.json` 新增 `scripts.test`：`tests/client.test.js`、`tests/empty-home.test.js`、
+  `tests/persona.test.js`、`tests/render.test.js` 四个**逐个串行**跑（`&&` 连接）。
+- **为什么串行而不是一次传四个文件**：四个文件都在顶部把 `process.env.DSH_HOME` 指到自己的
+  临时目录，而 `--test-isolation=none` 会让它们跑在同一个进程里 —— 后 import 的那个会把前面的
+  沙箱覆盖掉，于是一次传四个文件时 `persona.test.js` 的「DSH 工作区表里的目录必须在清单里」
+  必挂（实测 38 条里挂 2 条）。串行后每个文件独立进程，**38 条全过**。
+- **为什么不能去掉 `--test-isolation=none` 走默认隔离**：本机沙箱下默认隔离要 spawn 子进程，
+  直接被拒（`Error: spawn EPERM errno: -4048`），四个文件全挂。所以只能在「串行 + none」这条路上走。
+- README 的测试段同步成 38 条。
+- **没验的**：`pnpm test` / `npm test` 在本机跑不了 —— `node` 不在 `PATH` 上（脚本内部都以
+  绝对路径调用）。这份 `scripts.test` 是给装了 node 的人用的声明，本机验证走的是
+  `node --test --test-isolation=none <单个文件>` 逐文件跑。
+
 ## 1.0.0 — 2026-12-01
 
 **定版。** 行为与 0.2.0 一致，代码零改动；把「怎么配、怎么验、哪里靠不住」补齐到能对外交付。

@@ -1,5 +1,29 @@
 # 变更记录
 
+## 1.1.1 — 2026-12-13
+
+**修 1.1.0 的挂载 bug：设置页那一页根本不出现。**
+
+`lib\client.js` 调 `window.__ModuleLoader__.load({ id })` 时写的是 cordis entry 的 id `tool-scope`，而宿主的模块图行按 **package.json 包名**生成（`@deepseek-ai/dsh-client-modules` 里 `reconcilePackage()` → `graphRow(packageName, …)`）。id 对不上，这个 bundle 就不会被挂进页面 —— Host 侧一切正常（日志有「设置页端点已注册」），界面上什么都没有。
+
+改成 `id: 'dsh-tool-scope'`，与 `dsh-light-tool` 的写法一致（它写的是包名 `dsh-light-tool`，不是 entry id `dlt`）。
+
+判定/收窄逻辑一行没动，132 条测试仍全绿。
+
+## 1.1.0 — 2026-12-13
+
+**设置页多了一页「工具收窄」：把工具按使用频次排出来，想关哪个点哪个，不用再手改 json。**
+
+主人 12-13 的原话是「在设置加一个交互界面，可以让我手动关闭大量工具，按照使用频次排序」。做法：
+
+- **Host 侧**（`lib/index.js`）：新增 `tool-scope/list`、`tool-scope/setDisabled` 两个 typert 端点，浏览器端设置页直接读写 `.dsh\tool-scope.json` 的 `disabled` 名单；改完**不用重启**，下一轮 `turn/start` 重挂限制时带上新名单，兜底 guard 是每次工具调用现读内存，当下立刻拦。
+- **禁用名单是全局层**（`lib/store.js`）：不分目录、叠加在「写代码 / 写文档 / 全开」档位之上；旧 json 没有这个字段就当空名单，档位记忆不受影响。上限 512 条、单个名字 ≤200 字，防手改文件拖慢每次调用。
+- **频次只用来排序**（`lib/usage.js` 新文件）：逐行读 turn-gate 的证据日志，数 `transcript[].tool` / `calls[].tool` / `verifications[].tool`；读不到/坏行/路径配错一律当 0，按名字排 —— 频次绝不参与放行判定。路径可用 `config.usagePath` 或环境变量 `DSH_TOOL_SCOPE_USAGE_PATH` 覆盖。
+- **`lib/client.js`**（新文件）：照 `dsh-light-tool` 的写法注册 `settings.section`（id `tool-scope`，位于设置页第 88 位），带搜索过滤、全选/全不选、只看已关、按频次/名字切换、保存提示。`package.json` 补 `exports["./client"]` 与 `dsh.client.platform: "web"`。
+- **失败不外抛**：`@deepseek-ai/dsh-typert-protocol` 是可选依赖，拿不到 / 宿主没有 typert 服务 → 只少这一个页面，插件本体的收窄照常工作。
+
+132 条测试全绿（新增 `tests/usage.test.mjs` 10 条、`tests/store.test.mjs` 的禁用名单 9 条）。
+
 ## 1.0.3 — 2026-12-03
 
 **把名单里 10 个已经不存在的工具名删掉。不改的话，每开一个新会话就报一次错、然后降一档重试。**
@@ -196,4 +220,4 @@ Error: tools.restrict() names unknown global tools "rag_ask", "rag_clear", ...
 ## 0.1.0 — 2026-12-01
 
 初版。按 `config.rules` 里的 cwd 精确匹配，在该 agent 的 ctx 上挂一条 `ctx.tools.restrict()`。
-某个工作区一条规则砍掉 46 个工具，工具表 120 → 74。
+deep_one 一条规则砍掉 46 个工具，工具表 120 → 74。

@@ -2,7 +2,7 @@
  * dsh-tool-scope 纯逻辑测试。
  *
  * 用法（本机 node 不在 PATH 上，用运行时里那个）：
- *   & "node" `
+ *   & "C:\apps\dsh\resources\runtime\primary-runtime\dependencies\node\bin\node.exe" `
  *     --test tests/rules.test.mjs
  *
  * 只测 ./lib/rules.js —— 那里不 import 任何宿主包，所以能在裸 node 里直接跑。
@@ -27,12 +27,12 @@ import {
 /** 拿一个真实项目路径当基准（全脚本只用来比对，不访问文件系统）。 */
 const WS = String.raw`E:\work\demo`
 const PARENT = String.raw`E:\work`
-const SIBLING = String.raw`E:\work\demo-other`
+const SIBLING = String.raw`E:\work\demo_other`
 
 describe('normalizePath —— 路径归一化', () => {
   it('统一小写', () => {
     assert.equal(normalizePath(WS), 'e:/work/demo')
-    assert.equal(normalizePath(String.raw`e:\Work\Demo`), 'e:/work/demo')
+    assert.equal(normalizePath(String.raw`e:\Work\DEMO`), 'e:/work/demo')
   })
 
   it('正斜杠与反斜杠等价', () => {
@@ -46,7 +46,7 @@ describe('normalizePath —— 路径归一化', () => {
   })
 
   it('重复分隔符折叠成一个', () => {
-    assert.equal(normalizePath('C:/Users//User///x'), 'c:/users/user/x')
+    assert.equal(normalizePath('C:/Users//user///x'), 'c:/users/user/x')
   })
 
   it('盘符根保留成 e: 形式', () => {
@@ -79,7 +79,7 @@ describe('isSamePath / isUnderOrEqual —— 覆盖判定', () => {
 
   it('会话在规则 cwd 之下 = 命中（规则写父目录）', () => {
     assert.equal(isUnderOrEqual(WS, PARENT), true)
-    assert.equal(isUnderOrEqual(String.raw`E:\work\demo\plugins\dsh-tool-scope`, WS), true)
+    assert.equal(isUnderOrEqual(String.raw`E:\work\demo\dsh_plugins\dsh-tool-scope`, WS), true)
   })
 
   it('路径完全相等 = 命中', () => {
@@ -194,13 +194,13 @@ describe('compileRules —— 批量编译', () => {
 
 describe('findMatch —— 规则命中', () => {
   const { accepted } = compileRules([
-    { cwd: String.raw`E:\work\demo\plugins`, allow: ['pwsh'] },
+    { cwd: String.raw`E:\work\demo\dsh_plugins`, allow: ['pwsh'] },
     { cwd: WS, deny: ['write', 'edit'] },
     { cwd: 'D:\\other', allow: ['read'] },
   ])
 
   it('allow 规则命中（会话在更深的子目录）', () => {
-    const hit = findMatch(accepted, String.raw`E:\work\demo\plugins\dsh-tool-scope`)
+    const hit = findMatch(accepted, String.raw`E:\work\demo\dsh_plugins\dsh-tool-scope`)
     assert.equal(hit.mode, 'allow')
     assert.deepEqual(hit.names, ['pwsh'])
   })
@@ -212,12 +212,12 @@ describe('findMatch —— 规则命中', () => {
   })
 
   it('配置顺序优先：先命中的那条胜出', () => {
-    const hit = findMatch(accepted, String.raw`E:\work\demo\plugins\x`)
+    const hit = findMatch(accepted, String.raw`E:\work\demo\dsh_plugins\x`)
     assert.equal(hit.mode, 'allow')
   })
 
   it('大小写与尾斜杠不影响命中', () => {
-    const hit = findMatch(accepted, 'e:\\WORK\\demo\\')
+    const hit = findMatch(accepted, 'e:\\WORK\\DEMO\\')
     assert.equal(hit.mode, 'deny')
   })
 

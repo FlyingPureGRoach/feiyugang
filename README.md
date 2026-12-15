@@ -17,9 +17,9 @@
 | 包 | 干什么 | 测试 |
 |---|---|---|
 | **[dsh-turn-gate](packages/dsh-turn-gate)** | 完成门禁 + 每轮证据 + 维护日志注入 + 文档归属核验 + 新会话报文档长度 + 收工对版本号。**主推**，治长任务漂移 | 396 |
-| **[dsh-tool-scope](packages/dsh-tool-scope)** | 按会话目录把工具收窄成 code / doc / all 三档 | 112 |
-| **[dsh-html-fence](packages/dsh-html-fence)** | 把标了 `html` 的代码块渲染成沙箱里的活网页：图表、卡片、滑块都在对话里 | 38 |
-| **[dsh-light-tool](packages/dsh-light-tool)** | DLT 工具链：每轮花费与余额、PDF·Word·Excel 读写、编译环境表、直接执行程序 | 31 |
+| **[dsh-tool-scope](packages/dsh-tool-scope)** | 按会话目录把工具收窄成 code / doc / all 三档 | 132 |
+| **[dsh-html-fence](packages/dsh-html-fence)** | 把标了 `html` 的代码块渲染成沙箱里的活网页：图表、卡片、滑块都在对话里 | 39 |
+| **[dsh-light-tool](packages/dsh-light-tool)** | DLT 工具链：每轮花费与余额、PDF·Word·Excel 读写、编译环境表、直接执行程序 | 94 |
 | **[dsh-agent-md](packages/dsh-agent-md)** | 用 `AGENT.md` 给会话装人格与规矩（来源 wwsmiler1-bit/dsh-agent-md，只做镜像） | 38 |
 
 五个包都能单独装、单独用。合起来是一套：门禁管「敢不敢说完成」，工具收窄管「有没有多余的手」，网页渲染管「说得清不清楚」，人格管「说话像不像个人」。
@@ -30,7 +30,7 @@
 
 仓库里的 [`workspace-kit/`](workspace-kit/README.md) 不是 DSH 插件，而是给普通项目用的工作区底座：一个 `workspace.json`、自动生成的知识/决策索引与交接状态块、不可变事件流水，以及 `verify` / `doctor` 体检。目标是让规则短、交接短、一条事实只写一处，任何项目不装 DSH 也能用。
 
-当前版本 `0.2.0`，已有 21 条自动测试（`cd workspace-kit && node --test tests/*.test.mjs`）；支持事件按月份归档、失效决策归档（只移动不删除）。还没接入 `deep_one` 的日常脚本，后续补齐 `ws bump`、旧账迁入和 DSH 适配器。
+当前版本 `0.2.0`，已有 21 条自动测试（`cd workspace-kit && node --test tests/*.test.mjs`）；支持事件按月份归档、失效决策归档（只移动不删除）。已接入 `deep_one`：旧命令 `verify.mjs`、`bump.cjs`、`board.mjs`、`workspace-report.mjs` 改为薄包装，旧账已迁成带 legacy 来源的事件，DSH 专用检查放在 `tools/ws-modules/` 适配器里。维护与升级见 [`workspace-kit/维护手册.md`](workspace-kit/维护手册.md)。
 
 ## dsh-turn-gate：它到底怎么拦
 

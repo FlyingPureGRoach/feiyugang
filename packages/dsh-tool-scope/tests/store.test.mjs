@@ -7,16 +7,20 @@
 
 import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
-import { dirname } from 'node:path'
 
 import {
   DEFAULT_STORE_PATH,
+  DEFAULT_USAGE_PATH,
+  MAX_DISABLED,
   STORE_VERSION,
+  cleanDisabled,
   emptyStore,
   loadStore,
+  lookupDisabled,
   lookupPreset,
   parseStore,
   pathKey,
+  rememberDisabled,
   rememberPreset,
   saveStore,
   serializeStore,
@@ -176,6 +180,64 @@ describe('loadStore / saveStore', () => {
   it('写之前会建目录', () => {
     const fs = fakeFs()
     saveStore(fs, DEFAULT_STORE_PATH, emptyStore())
-    assert.ok(fs.dirs.has(dirname(DEFAULT_STORE_PATH)))
+    assert.ok(fs.dirs.has('C:\\Users\\user\\.dsh'))
+  })
+})
+
+describe('全局禁用名单（disabled）', () => {
+  it('空记忆带空名单', () => {
+    assert.deepEqual(emptyStore().disabled, [])
+  })
+
+  it('默认频次来源指向 turn-gate 证据日志', () => {
+    assert.equal(DEFAULT_USAGE_PATH, 'C:\\Users\\user\\.dsh\\turn-gate.jsonl')
+  })
+
+  it('旧文件没有 disabled 字段也当空名单，档位不受影响', () => {
+    const store = parseStore('{"version":1,"dirs":{"E:\\\\Work":{"preset":"code"}}}')
+    assert.deepEqual(store.disabled, [])
+    assert.equal(lookupPreset(store, 'E:\\Work'), 'code')
+  })
+
+  it('读回手写名单，清洗掉脏项', () => {
+    const store = parseStore('{"version":1,"dirs":{},"disabled":["b"," a ","",42,"a"]}')
+    assert.deepEqual(lookupDisabled(store), ['a', 'b'])
+  })
+
+  it('序列化后能再读回来，且字段排在 dirs 之后', () => {
+    const store = rememberDisabled(emptyStore(), ['z', 'a'])
+    const text = serializeStore(store)
+    assert.ok(text.indexOf('"dirs"') < text.indexOf('"disabled"'))
+    assert.deepEqual(parseStore(text).disabled, ['a', 'z'])
+  })
+
+  it('rememberDisabled 不改原对象，保留 dirs', () => {
+    const before = rememberPreset(emptyStore(), 'E:\\Work', 'doc', '')
+    const after = rememberDisabled(before, ['x'])
+    assert.deepEqual(before.disabled, [])
+    assert.deepEqual(after.disabled, ['x'])
+    assert.equal(lookupPreset(after, 'E:\\Work'), 'doc')
+  })
+
+  it('rememberPreset 不会把 disabled 冲掉', () => {
+    const withDisabled = rememberDisabled(emptyStore(), ['x'])
+    const after = rememberPreset(withDisabled, 'E:\\Work', 'code', '')
+    assert.deepEqual(after.disabled, ['x'])
+  })
+
+  it('超过上限只留前 MAX_DISABLED 条', () => {
+    const many = Array.from({ length: MAX_DISABLED + 10 }, (_, index) => 'tool-' + index)
+    assert.equal(cleanDisabled(many).length, MAX_DISABLED)
+  })
+
+  it('超长名字与空串被丢掉', () => {
+    const long = 'a'.repeat(201)
+    assert.deepEqual(cleanDisabled(['ok', long, '  ', null]), ['ok'])
+  })
+
+  it('非数组一律空名单（手改坏了不炸）', () => {
+    assert.deepEqual(cleanDisabled(null), [])
+    assert.deepEqual(cleanDisabled('a,b'), [])
+    assert.deepEqual(cleanDisabled({ a: 1 }), [])
   })
 })

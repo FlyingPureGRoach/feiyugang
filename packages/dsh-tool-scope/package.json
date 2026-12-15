@@ -1,6 +1,6 @@
 {
   "name": "dsh-tool-scope",
-  "version": "1.0.3",
+  "version": "1.1.1",
   "type": "module",
   "description": "按会话工作目录收窄模型可见的工具范围 —— ctx.tools.restrict() 的配置化包装",
   "keywords": [
@@ -15,6 +15,7 @@
   "main": "lib/index.js",
   "exports": {
     ".": "./lib/index.js",
+    "./client": "./lib/client.js",
     "./cordis.patch.yml": "./cordis.patch.yml",
     "./package.json": "./package.json"
   },
@@ -28,10 +29,14 @@
     "test": "node --test --test-isolation=none \"tests/*.test.mjs\""
   },
   "peerDependencies": {
-    "@deepseek-ai/cordis": "^4.0.1"
+    "@deepseek-ai/cordis": "^4.0.1",
+    "@deepseek-ai/dsh-typert-protocol": ">=0.2.0-rc.2"
   },
   "peerDependenciesMeta": {
     "@deepseek-ai/cordis": {
+      "optional": true
+    },
+    "@deepseek-ai/dsh-typert-protocol": {
       "optional": true
     }
   },
@@ -41,6 +46,9 @@
   "dsh": {
     "bundle": {
       "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web"
     }
   },
   "repository": {

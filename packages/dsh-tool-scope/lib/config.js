@@ -15,7 +15,7 @@
  * 那边是逐条丢弃坏规则，保留好的。
  */
 
-import { DEFAULT_STORE_PATH } from './store.js'
+import { DEFAULT_STORE_PATH, DEFAULT_USAGE_PATH } from './store.js'
 
 /**
  * 一条静态规则的规范形状。
@@ -38,17 +38,18 @@ function normalizeRule(raw) {
 /**
  * 把宿主交来的原始配置抹平成可用形状。
  * @param {unknown} raw 补丁层里写的 `config`
- * @returns {{ rules: RuleConfig[], storePath: string, askOnNewDirectory: boolean, askEverySession: boolean }} 规范配置
+ * @returns {{ rules: RuleConfig[], storePath: string, usagePath: string, askOnNewDirectory: boolean, askEverySession: boolean }} 规范配置
  */
 export function normalizeConfig(raw) {
   const source = raw !== null && typeof raw === 'object' ? raw : {}
   const rules = Array.isArray(source.rules) ? source.rules.map(normalizeRule) : []
-  const storePath = typeof source.storePath === 'string' && source.storePath.length > 0
-    ? source.storePath
-    : DEFAULT_STORE_PATH
+  const pickPath = (value, fallback) => (typeof value === 'string' && value.trim().length > 0 ? value.trim() : fallback)
+  const storePath = pickPath(source.storePath, DEFAULT_STORE_PATH)
+  // 频次来源：turn-gate 的证据日志。设置页只拿它排序，读不到就全 0。
+  const usagePath = pickPath(source.usagePath, DEFAULT_USAGE_PATH)
   const askOnNewDirectory = source.askOnNewDirectory !== false
   const askEverySession = source.askEverySession !== false
-  return { rules, storePath, askOnNewDirectory, askEverySession }
+  return { rules, storePath, usagePath, askOnNewDirectory, askEverySession }
 }
 
 /**
