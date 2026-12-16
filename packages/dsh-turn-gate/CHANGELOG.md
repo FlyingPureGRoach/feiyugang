@@ -11,7 +11,9 @@
 
 **404 条测试全过**（22 个文件；新增 8 条：内容提取/去已完成/截断/缓存提醒/配置规范化，以及 dry-run 不注入、`on` 才返回、`off`/缺服务/取目录出错不崩、usage 日志）。
 
-**还没验的**：重启 DSH 后 `systemPrompt.context` 是否真被宿主调用、日志里是否出现 `kind: 'brief'` 记录，以及真实会话里的 `usage` 字段形状；这些要等重启后看 `~/.dsh/workspace-brief.jsonl`。在这之前只能确认 404 条测试通过，1.13.0 尚未真加载。
+**12-16 12:53 重启实测**：`~/.dsh/workspace-brief.jsonl` 出现 2 条 `kind: 'brief'`（`mode: 'dry-run'`、`injected: false`、`chars: 600`、`sha256: 5287ea2dcaee37c2`、耗时 1.18ms / 0.44ms）和 1 条 `kind: 'usage'`（turn 23，`inputTokens: 6401`、`cacheReadTokens: 139648`、`outputTokens: 414`、`cacheHitRate: 0.9562`）；`turn-gate-debug.log` 的启动行确认新版本已加载。
+
+**实机发现的问题**：600 字上限被「现在做到哪」的五条长列表占满，`下一步` 整段被截掉，结尾停在「插件版本：dsh-…」。因此暂时不建议开 `mode: 'on'`；先收短 `交接.md` 的「现在做到哪」或调大 `maxChars`。
 
 ## 1.12.5 — 2026-12-13
 
