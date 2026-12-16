@@ -7,6 +7,38 @@
  * 外部要用的东西请从 `judge.js` 进，那里 re-export 了全部公开 API。
  */
 
+/** 工作区简报默认配置（DSH 第三步：先干跑，再决定是否注入）。 */
+export const DEFAULT_WORKSPACE_BRIEF = Object.freeze({
+  mode: 'dry-run',
+  maxChars: 600,
+  order: 900,
+  logPath: '',
+})
+
+/**
+ * 配置规范化：只认 off / dry-run / on；坏值退回安全的 dry-run。
+ * @param {unknown} value
+ * @returns {{ mode: 'off' | 'dry-run' | 'on', maxChars: number, order: number, logPath: string }}
+ */
+export function normalizeWorkspaceBrief(value) {
+  const input = value !== null && typeof value === 'object' ? value : {}
+  const mode = input.mode === 'off' || input.mode === 'on' || input.mode === 'dry-run'
+    ? input.mode
+    : DEFAULT_WORKSPACE_BRIEF.mode
+  const maxChars = typeof input.maxChars === 'number'
+    && Number.isFinite(input.maxChars)
+    && input.maxChars > 0
+    ? Math.max(1, Math.trunc(input.maxChars))
+    : DEFAULT_WORKSPACE_BRIEF.maxChars
+  const order = typeof input.order === 'number'
+    && Number.isFinite(input.order)
+    && input.order >= 0
+    ? Math.trunc(input.order)
+    : DEFAULT_WORKSPACE_BRIEF.order
+  const logPath = typeof input.logPath === 'string' ? input.logPath.trim() : ''
+  return { mode, maxChars, order, logPath }
+}
+
 /** 默认配置。`dryRun: true` 是刻意的安全默认：先看清它想拦谁，再决定放不放行。 */
 export const DEFAULT_CONFIG = Object.freeze({
   enabled: true,
@@ -34,6 +66,8 @@ export const DEFAULT_CONFIG = Object.freeze({
   docLengthNotice: true,
   /** 超过这个字符数就点名「该拆了」。0 或负数按 {@link DEFAULT_CONFIG} 的默认值算。 */
   docLengthLimit: 8000,
+  /** 飞鱼港工作区简报（DSH 第三步）：默认干跑只记录，不注入。 */
+  workspaceBrief: DEFAULT_WORKSPACE_BRIEF,
 })
 
 /**
@@ -77,5 +111,6 @@ export function normalizeConfig(value) {
       && input.docLengthLimit > 0
       ? input.docLengthLimit
       : DEFAULT_CONFIG.docLengthLimit,
+    workspaceBrief: normalizeWorkspaceBrief(input.workspaceBrief),
   }
 }

@@ -119,8 +119,27 @@
 | `ledger` | boolean | `true` | 读到项目维护日志就每轮把「目标 / 规矩 / 最近几条」注入收件箱。关掉就完全不读不注入。 |
 | `ledgerFile` | string | `ledger.json` | 维护日志的文件名。从会话目录一路往上找，最近的一层优先（子项目可以有自己的一份）。**这个文件不会自动创建 —— 要先把 `ledger.json` 写在项目根目录，本会话才会读到。** |
 | `debugPath` | string | `C:\Users\user\.dsh\turn-gate-debug.log` | 自诊断日志（纯文本，超过 256 KB 就不再追加）。**宿主日志在 GUI 里翻不到，出问题就看这个文件。** 留空 = 只走 `ctx.logger`。 |
+| `workspaceBrief` | object | `{ mode: 'dry-run', maxChars: 600, order: 900, logPath: '' }` | 飞鱼港工作区简报（1.13.0 起）。`mode`：`dry-run` 只生成并把「本来会注入的文字」写进 JSONL、不返回给模型；`on` 才真交给 `systemPrompt.context`；`off` 不注册。`logPath` 留空默认 `~/.dsh/workspace-brief.jsonl`。 |
 
-九个键都在 `lib/judge.js` 的 `DEFAULT_CONFIG` 里有默认值，`normalizeConfig()` 会把空串、空数组、非布尔一律退回默认。`cordis.patch.yml` 里现配的是 `enabled: true` / `dryRun: false` / `recordEvidence: true` / `evidencePath: 'C:\Users\user\.dsh\turn-gate.jsonl'`。`
+所有键都在 `lib/judge.js` 的 `DEFAULT_CONFIG` 里有默认值，`normalizeConfig()` 会把空串、空数组、非布尔一律退回默认。`cordis.patch.yml` 里现配的是 `enabled: true` / `dryRun: true` / `recordEvidence: true` / `workspaceBrief.mode: 'dry-run'`。
+
+## 飞鱼港工作区简报（1.13.0 起，默认干跑）
+
+只对根目录有 `workspace.json` 的飞鱼港工作区生效，通过宿主的 `systemPrompt.context` 挂一个
+低优先级动态段（`name: 'workspace-brief'`，默认 `order: 900`）。它不是门禁的一部分：
+不打回、不改 verdict、不拦写入；注册/读文件/写日志任何一步失败都返回空串，不影响会话。
+
+- 内容只从 `交接.md`（或 `workspace.json` 的 `paths.handoff`）取「现在做到哪」「下次先干」两节；
+  自动生成块、常用命令、已完成行都不进简报；缓存缺失或最近测试失败会带一句提醒。限长 `maxChars`，
+  同一份文件生成同一段文字。
+- **默认 `mode: 'dry-run'`**：照样生成、照样记日志，但 provider 返回空串 —— 一个字都不进上下文。
+  每条 `kind: 'brief'` 的 JSONL 记录含 `chars`、`sha256`（前 16 位，用来复查文字是否稳定）、
+  `durationMs`、`injected: false` 和完整 `text`（误报了能直接看它本来想说什么）。
+- 同一份 JSONL 还会记 `assistant/message` 的 usage：`kind: 'usage'`，含 `inputTokens`、
+  `cacheReadTokens`、`cacheWriteTokens`、`outputTokens`、`cacheHitRate`（`cacheReadTokens / (inputTokens + cacheReadTokens)`）。
+  干跑期先攒基线，开启后再比较缓存命中与 token 变化。
+- 当前 `apply()` 里注册的是宿主 `systemPrompt` 服务；测试用最小假 ctx 验证了注册、不注入与失败不崩，
+  真宿主里的首次生效还需要重启 DSH 后看 `~/.dsh/workspace-brief.jsonl` 是否出现记录。
 
 ## 项目维护日志（`ledger.json`）
 
@@ -252,7 +271,8 @@ dsh-turn-gate/
 │   ├── doc-placement-config.js     规则外置读取：坏配置退回默认并留告警
 │   ├── doc-placement-hook.js       接线层：把改过的 md 读进来交给判定，拼成打回话
 │   ├── doc-length.js               新会话开张报两份必备文件的字符数
-│   └── duty-check.js               收工对版本号三处（提醒，不打回）
+│   ├── duty-check.js               收工对版本号三处（提醒，不打回）
+│   └── workspace-brief.js          飞鱼港工作区简报：读交接/缓存、限长、干跑 JSONL
 ├── tests/
 │   ├── judge.test.mjs               词表边界 + 假 ctx 跑通整条链路
 │   ├── evidence.test.mjs            证据记录：挑文件、分档、去重、真写盘
@@ -267,7 +287,8 @@ dsh-turn-gate/
 │   ├── doc-placement-config.test.mjs 坏配置退回默认
 │   ├── doc-placement-hook.test.mjs  接线层：读文件、拼打回话、整轮一票
 │   ├── doc-length.test.mjs          文档长度提醒的阈值与渲染
-│   └── duty-check.test.mjs          版本号对账：词边界、CHANGELOG 不认小节、坏账本不抛
+│   ├── duty-check.test.mjs          版本号对账：词边界、CHANGELOG 不认小节、坏账本不抛
+│   └── workspace-brief.test.mjs     工作区简报：内容、截断、提醒、干跑/开启/关闭与 usage 日志
 ├── cordis.patch.yml
 ├── README.md
 ├── CHANGELOG.md
@@ -292,7 +313,7 @@ $files = @(Get-ChildItem tests -Filter *.test.mjs | ForEach-Object { $_.FullName
 & $node --test --test-isolation=none $files
 ```
 
-**2026-12-08 实测：391 项全过**（二十个文件合计，0 失败）。
+**2026-12-16 实测：404 项全过**（二十二个文件合计，0 失败）。
 `package.json` 的 `scripts.test` 就是这一行，在有完整权限的环境里 `pnpm test` 也行。
 
 **2. 看证据文件（真跑起来之后）**
@@ -364,4 +385,3 @@ Get-Content "$env:USERPROFILE\.dsh\turn-gate-debug.log" -Tail 20
 一条澄清：上面「未确认」第 2 条说「日志落点未确认」——那一版之后加了 `debugPath`
 自诊断落盘（0.3.1），现在日志有确定落点 `<DSH_HOME>/turn-gate-debug.log`，
 「看不见日志」不再是风险；**看不见那一行 = 插件没加载**。
-

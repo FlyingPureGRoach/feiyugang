@@ -25,9 +25,10 @@
  */
 
 import { randomUUID } from 'node:crypto'
-import { appendFileSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, dirname, isAbsolute, join, relative } from 'node:path'
+import { performance } from 'node:perf_hooks'
 
 import {
   boundContextSummary,
@@ -50,6 +51,7 @@ import { checkTurnDocs } from './doc-placement-hook.js'
 import { measureDocs, renderDocLengthNotice } from './doc-length.js'
 import { checkVersionDuty, renderDutyNotice, touchedPackages } from './duty-check.js'
 import { carryFrom, fingerprintFiles } from './fingerprint.js'
+import { appendWorkspaceBriefRecord, renderWorkspaceBrief, workspaceBriefDigest } from './workspace-brief.js'
 
 import {
   appendLog,
@@ -210,6 +212,112 @@ function registerGatePrompt(ctx, log, settings) {
   }
 }
 
+/**
+ * 飞鱼港工作区简报（DSH 第三步）。
+ *
+ * - dry-run：生成并写 JSONL，但 provider 返回空串，一个字都不进上下文；
+ * - on：才把文字交给 systemPrompt.context；
+ * - off：连注册都不做。
+ *
+ * 任何失败都吞掉并返回空串：简报不能把会话弄崩；日志写不进去也不报错到宿主。
+ */
+function registerWorkspaceBrief(ctx, settings, log) {
+  const wb = settings.workspaceBrief
+  if (!wb || wb.mode === 'off') return
+  let prompt
+  try {
+    prompt = typeof ctx.get === 'function' ? ctx.get('systemPrompt') : undefined
+  } catch (error) {
+    log('debug', '取 systemPrompt 服务失败，跳过工作区简报', { error: String(error) })
+    return
+  }
+  if (!prompt || typeof prompt.context !== 'function') {
+    log('debug', 'systemPrompt.context 不可用，跳过工作区简报（不注入、不影响会话）')
+    return
+  }
+  const logPath = wb.logPath.length > 0 ? wb.logPath : join(dshHomeDir(), 'workspace-brief.jsonl')
+  const record = (entry) => appendWorkspaceBriefRecord(logPath, entry)
+  const provider = (context) => {
+    const startedAt = performance.now()
+    try {
+      const root = ctx?.workingDirectory?.get?.(context?.session)
+      if (typeof root !== 'string' || root.length === 0) return ''
+      if (!existsSync(join(root, 'workspace.json'))) return ''
+      const text = renderWorkspaceBrief(root, { maxChars: wb.maxChars })
+      if (text.length === 0) return ''
+      const durationMs = Math.max(0, Math.round((performance.now() - startedAt) * 100) / 100)
+      record({
+        kind: 'brief',
+        mode: wb.mode,
+        injected: wb.mode === 'on',
+        root,
+        chars: text.length,
+        sha256: workspaceBriefDigest(text),
+        durationMs,
+        text,
+      })
+      return wb.mode === 'on' ? text : ''
+    } catch (error) {
+      record({ kind: 'error', mode: wb.mode, error: String(error) })
+      return ''
+    }
+  }
+  try {
+    const attach = () => {
+      try {
+        const dispose = prompt.context({
+          name: 'workspace-brief',
+          order: wb.order,
+          text: provider,
+        })
+        return typeof dispose === 'function' ? dispose : () => {}
+      } catch (error) {
+        log('warn', '工作区简报注册失败（不注入，不影响会话）', { error: String(error) })
+        return () => {}
+      }
+    }
+    if (typeof ctx.effect === 'function') ctx.effect(attach, 'dsh-turn-gate: workspace brief')
+    else attach()
+  } catch (error) {
+    log('warn', '工作区简报挂载失败（不注入，不影响会话）', { error: String(error) })
+  }
+  // 顺手把真实 usage 写在同一份 JSONL：干跑基线 / 开启后比较缓存命中与 token 都靠它。
+  try {
+    ctx.on('session/event', (session, event) => {
+      try {
+        if (event?.type !== 'assistant/message') return
+        const usage = event?.data?.usage
+        if (!usage || typeof usage !== 'object') return
+        const root = ctx?.workingDirectory?.get?.(session)
+        if (typeof root !== 'string' || root.length === 0) return
+        if (!existsSync(join(root, 'workspace.json'))) return
+        const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : 0)
+        const inputTokens = num(usage.inputTokens)
+        const cacheReadTokens = num(usage.cacheReadTokens)
+        const denominator = inputTokens + cacheReadTokens
+        const cacheHitRate = denominator > 0
+          ? Math.round((cacheReadTokens / denominator) * 10000) / 10000
+          : 0
+        record({
+          kind: 'usage',
+          mode: wb.mode,
+          root,
+          turn: event?.data?.turn,
+          inputTokens,
+          cacheReadTokens,
+          cacheWriteTokens: num(usage.cacheWriteTokens),
+          outputTokens: num(usage.outputTokens),
+          cacheHitRate,
+        })
+      } catch {
+        // usage 记录失败绝不能打扰会话
+      }
+    })
+  } catch (error) {
+    log('debug', '工作区简报 usage 监听注册失败（不影响简报与门禁）', { error: String(error) })
+  }
+}
+
 export function apply(ctx, config) {
   const settings = normalizeConfig(config)
   // 默认落点按当前用户算 —— 原来写死了 `C:\Users\user\...`，换台机器就写不动，
@@ -217,6 +325,7 @@ export function apply(ctx, config) {
   const home = dshHomeDir()
   if (settings.evidencePath.length === 0) settings.evidencePath = join(home, 'turn-gate.jsonl')
   if (settings.debugPath.length === 0) settings.debugPath = join(home, 'turn-gate-debug.log')
+  if (settings.workspaceBrief.logPath.length === 0) settings.workspaceBrief.logPath = join(home, 'workspace-brief.jsonl')
   const log = makeLogger(ctx, settings.debugPath)
   log('info', `已启用：dryRun=${settings.dryRun} 证据记录=${settings.recordEvidence}`, {
     debugPath: settings.debugPath,
@@ -239,6 +348,7 @@ export function apply(ctx, config) {
   } else {
     registerGatePrompt(ctx, log, settings)
   }
+  registerWorkspaceBrief(ctx, settings, log)
 
   /** 每个 Session 一份本回合状态。WeakMap：会话对象回收后状态自动消失。 */
   const states = new WeakMap()

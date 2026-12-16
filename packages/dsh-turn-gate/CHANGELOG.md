@@ -1,5 +1,18 @@
 # 变更记录
 
+## 1.13.0 — 2026-12-16
+
+**DSH 第三步：飞鱼港工作区简报先干跑。** 判定逻辑零改动，门禁仍 `dryRun`；新增部分默认也不注入。
+
+- **新增 `lib/workspace-brief.js`**：只对根目录有 `workspace.json` 的工作区生效，从 `交接.md` 的「现在做到哪」「下次先干」两节取内容（自动状态、常用命令、已完成行都不进），缓存缺失或测试失败带一句提醒；限长 `maxChars`、同一文件生成同一段文字。
+- **通过宿主 `systemPrompt.context` 挂低优先级动态段**（`name: 'workspace-brief'`，默认 `order: 900`）：`mode: 'dry-run'` 只生成并写 `~/.dsh/workspace-brief.jsonl`、provider 返回空串，一个字都不进上下文；`mode: 'on'` 才真注入；`off` 不注册。缺服务、读文件失败、写日志失败都返回空串，不影响门禁与会话。
+- **干跑日志**每条 `kind: 'brief'` 记 `chars`、`sha256`（前 16 位）、`durationMs`、`injected: false` 和完整 `text`（方便复盘误报）；同一文件还记 `assistant/message` 的 `usage`（含 `cacheReadTokens`、`inputTokens`、`cacheHitRate`），给干跑后比较缓存、token 变化留基线。
+- **配置** `workspaceBrief: { mode, maxChars, order, logPath }` 进 `normalizeConfig`；`cordis.patch.yml` 显式配 `mode: 'dry-run'` / `maxChars: 600`。
+
+**404 条测试全过**（22 个文件；新增 8 条：内容提取/去已完成/截断/缓存提醒/配置规范化，以及 dry-run 不注入、`on` 才返回、`off`/缺服务/取目录出错不崩、usage 日志）。
+
+**还没验的**：重启 DSH 后 `systemPrompt.context` 是否真被宿主调用、日志里是否出现 `kind: 'brief'` 记录，以及真实会话里的 `usage` 字段形状；这些要等重启后看 `~/.dsh/workspace-brief.jsonl`。在这之前只能确认 404 条测试通过，1.13.0 尚未真加载。
+
 ## 1.12.5 — 2026-12-13
 
 这一版补的是「规则只对 deep_one 可见」这个洞。判定逻辑零改动，仍 `dryRun`。

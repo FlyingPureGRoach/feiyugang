@@ -20,3 +20,9 @@
         # 任务规划归任务树，这里只记事实。不想注入就改成 false —— 门禁与证据记录都不受影响。
         ledger: true
         ledgerFile: 'ledger.json'
+        # 1.13.0 起：飞鱼港工作区简报（DSH 第三步）。
+        # dry-run = 只在 ~/.dsh/workspace-brief.jsonl 记「本来会注入什么」，不进上下文；
+        # on = 真注入；off = 不注册。失败一律返回空串，不影响门禁与会话。
+        workspaceBrief:
+          mode: 'dry-run'
+          maxChars: 600
