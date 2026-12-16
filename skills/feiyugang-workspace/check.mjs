@@ -37,7 +37,7 @@ console.log('底座（workspace-kit）：')
 if (hasConfig && hasKit) {
   console.log('  ✓ 已接入 —— 下一步：node tools/workspace-kit/ws.mjs status')
 } else if (!hasConfig && !hasKit) {
-  console.log('  · 未接入 —— 按 SKILL.md 用 bootstrap.mjs 接入；已接入后本项不是必查项')
+  console.log('  · 未接入 —— 只有主人明确要求接入时，才按 SKILL.md 用 bootstrap.mjs；不接入就不动它')
 } else {
   console.log('  ✗ 半接入 —— workspace.json 和 tools/workspace-kit/ws.mjs 只存在一个，先问主人再处理')
   missing++

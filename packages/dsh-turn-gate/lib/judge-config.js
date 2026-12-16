@@ -10,7 +10,6 @@
 /** 工作区简报默认配置（DSH 第三步：先干跑，再决定是否注入）。 */
 export const DEFAULT_WORKSPACE_BRIEF = Object.freeze({
   mode: 'dry-run',
-  maxChars: 600,
   order: 900,
   logPath: '',
 })
@@ -18,25 +17,20 @@ export const DEFAULT_WORKSPACE_BRIEF = Object.freeze({
 /**
  * 配置规范化：只认 off / dry-run / on；坏值退回安全的 dry-run。
  * @param {unknown} value
- * @returns {{ mode: 'off' | 'dry-run' | 'on', maxChars: number, order: number, logPath: string }}
+ * @returns {{ mode: 'off' | 'dry-run' | 'on', order: number, logPath: string }}
  */
 export function normalizeWorkspaceBrief(value) {
   const input = value !== null && typeof value === 'object' ? value : {}
   const mode = input.mode === 'off' || input.mode === 'on' || input.mode === 'dry-run'
     ? input.mode
     : DEFAULT_WORKSPACE_BRIEF.mode
-  const maxChars = typeof input.maxChars === 'number'
-    && Number.isFinite(input.maxChars)
-    && input.maxChars > 0
-    ? Math.max(1, Math.trunc(input.maxChars))
-    : DEFAULT_WORKSPACE_BRIEF.maxChars
   const order = typeof input.order === 'number'
     && Number.isFinite(input.order)
     && input.order >= 0
     ? Math.trunc(input.order)
     : DEFAULT_WORKSPACE_BRIEF.order
   const logPath = typeof input.logPath === 'string' ? input.logPath.trim() : ''
-  return { mode, maxChars, order, logPath }
+  return { mode, order, logPath }
 }
 
 /** 默认配置。`dryRun: true` 是刻意的安全默认：先看清它想拦谁，再决定放不放行。 */

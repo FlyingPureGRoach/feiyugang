@@ -243,7 +243,7 @@ function registerWorkspaceBrief(ctx, settings, log) {
       const root = ctx?.workingDirectory?.get?.(context?.session)
       if (typeof root !== 'string' || root.length === 0) return ''
       if (!existsSync(join(root, 'workspace.json'))) return ''
-      const text = renderWorkspaceBrief(root, { maxChars: wb.maxChars })
+      const text = renderWorkspaceBrief(root)
       if (text.length === 0) return ''
       const durationMs = Math.max(0, Math.round((performance.now() - startedAt) * 100) / 100)
       record({

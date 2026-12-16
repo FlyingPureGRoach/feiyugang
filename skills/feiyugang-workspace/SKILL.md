@@ -1,16 +1,16 @@
 ---
 name: feiyugang-workspace
-description: 飞鱼港工作区入口：检查工作区是否接入 workspace-kit；按需用 bootstrap 接入底座，再用 ws generate / verify / doctor / event 维护 AGENT.md、交接.md、知识索引、决策与事件流水。Use when entering, starting, auditing, standardizing, or tidying any project workspace, or when asked to set up Feiyugang / workspace-kit in a workspace.
+description: 仅在用户明确要求「接入飞鱼港工作区」「用 workspace-kit 整理或检查这个工作区」，或点名 workspace-kit / feiyugang-workspace 时使用：先用 check.mjs 看接入状态，需要时用 bootstrap.mjs 接入，再按用户这次的要求运行 ws generate / verify / doctor / event。
 ---
 
 # 飞鱼港工作区（workspace-kit）
 
-给任何项目一套能自己核对的工作区：规矩短、交接短、一个事实只写一处。
+这是按需使用的工作区底座：规矩短、交接短、一个事实只写一处。
 底座就是工作区自己的 `tools/workspace-kit/` + `workspace.json`，只用 Node 标准库，不依赖 DSH。
 
-**先接底座，再干活。** 没接入的工作区不要凭印象手写一套；按下面步骤把底座放进去，旧文件只补不删。
+**只有用户明确要求接入或整理飞鱼港工作区时才动它。** 普通项目里写代码、查资料、做调研时，按项目现有规矩干活，不主动铺底座、不主动体检或记流水。被明确叫到时，先看工作区现状，再按下面的步骤做；已有文件只补不删。
 
-## 一、进门先看两件事
+## 一、先看工作区现状
 
 ```powershell
 # 只读体检（不传目录默认查当前目录）
@@ -21,7 +21,7 @@ node tools/workspace-kit/ws.mjs status
 ```
 
 - `workspace.json` 和 `tools/workspace-kit/ws.mjs` 都在 → 已接入，继续读当前工作区的 `AGENT.md`、`交接.md`，按下面「日常怎么用」干活。
-- 两个都没有 → 按「接入底座」把 kit 放进来。
+- 两个都没有 → 只有用户这次明确要求接入时，才按「接入底座」把 kit 放进来；如果用户只是让你看看或整理别的，报告「未接入」就够了，不要擅自铺。
 - 只有一个 → 半接入，先问主人怎么处理，别覆盖。
 
 ## 二、接入底座
@@ -64,23 +64,23 @@ node "<skill目录>\bootstrap.mjs" "<工作区目录>" --preset code --name "<�
 2. **`generated-conflict`：旧 `knowledge-trees/index.md` 或 `decisions/index.md` 已存在、没有所有权记录**
    先备份原文件到 `_archive_backup/`（只移动/复制，不删除）。旧索引只是自动列表 → 运行 `node tools/workspace-kit/ws.mjs generate --adopt`；旧索引里有人手写的说明 → 先把说明合并到合适的位置（知识叶子或 `specs/`），确认后再 `--adopt`。拿不准就问主人。
 
-3. **字数超限**
-   把细节移到 `knowledge-trees/`（一个坑一篇）、`logs/` 或 `specs/`，入口只留指针和规矩；不要截断重要信息。
+3. **`ws verify` 报字数超限**
+   先别自行删减有用内容。向用户说明超了多少，再商量是把细节移到 `knowledge-trees/`（一个坑一篇）、`logs/` 或 `specs/` 并留指针，还是调整 `workspace.json` 的 `limits`；不要截断重要信息。
 
 4. **没有 `.git/`**
    先写 `.gitignore`（至少 `node_modules/`、`_archive_*/`、`*.log` 等噪音），再 `git init --initial-branch=main` 并做首次提交；顺序不能反。已有 git 仓且工作区脏，先看 `git status` 决定哪些该忽略。
 
-5. **改完重跑** `ws generate`、`ws verify`、`ws doctor`，把未通过项逐条处理完再汇报。
+5. **接入或修完后**，按用户这次的要求重跑相关命令并把结果说清；平时干活不需要每轮都跑全套。
 
 ## 三、日常怎么用
 
-在工作区根目录执行（不在根目录时加 `--root <目录>`）：
+下面这些是用户明确要用 workspace-kit 办事时可用的工具，按这次要办的事挑着用，不是每个任务收工都要全跑一遍。在工作区根目录执行（不在根目录时加 `--root <目录>`）：
 
 ```powershell
-node tools/workspace-kit/ws.mjs generate       # 叶子、决策或交接改了以后重建索引和自动状态块
-node tools/workspace-kit/ws.mjs verify         # 静态核对：链接、字数、成员、配置、生成物
-node tools/workspace-kit/ws.mjs doctor         # 收工前体检：过期交接、过期知识、坏事件、漏校验
-node tools/workspace-kit/ws.mjs event add tests tests.run '{"exit":0,"passed":12,"failed":0}'
+node tools/workspace-kit/ws.mjs generate       # 用户要求重建时：索引和自动状态块
+node tools/workspace-kit/ws.mjs verify         # 用户要求核对时：链接、字数、成员、配置、生成物
+node tools/workspace-kit/ws.mjs doctor         # 用户要求体检时：过期交接、过期知识、坏事件、漏校验
+node tools/workspace-kit/ws.mjs event add tests tests.run '{"exit":0,"passed":12,"failed":0}'   # 用户要求登记测试结果时
 node tools/workspace-kit/ws.mjs event list
 node tools/workspace-kit/ws.mjs archive --before 2026-11   # 只移动不删除：旧事件进归档、失效决策进 decisions/_archive/
 ```
@@ -121,8 +121,9 @@ node tools/workspace-kit/ws.mjs archive --before 2026-11   # 只移动不删除�
 
 ## 四、不要做
 
+- **用户没明确要求时，不要给普通项目铺这套底座，也不要每轮主动跑体检、记流水或追着用户补文档。**
 - **不要覆盖已有工作区文件，不要整目录覆盖，不要删除。** 要清空或大改先问主人。
-- **不要为了过字数上限删掉旧规矩/旧经验。** 先移到叶子或归档，再在入口留指针。
+- **`ws verify` 报字数超限时，不要自行砍掉有用内容。** 向用户说明情况，再商量移到叶子/归档，还是调整 `workspace.json` 的 `limits`。
 - **不要绕过 `workspace-kit` 手改生成物或事件文件。** 改源头（AGENT/交接/叶子/决策），再 `generate`。
 - **不要把旧 `ledger.json` 当活账本。** `deep_one` 的旧脚本已是包装器，新工作区不需要它。
 - **不要把标准当执法。** `verify` 问的是底线，内容写什么由工作区实际情况决定。

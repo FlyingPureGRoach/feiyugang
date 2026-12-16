@@ -93,7 +93,7 @@ test('workspace-brief: 不是工作区或文件缺失时返回空串，不抛错
   }
 })
 
-test('workspace-brief: 超长内容截到 maxChars 内', () => {
+test('workspace-brief: 内容再长也完整保留，不再按字数硬截断', () => {
   const handoff = [
     '# 交接',
     '## 现在做到哪',
@@ -103,10 +103,11 @@ test('workspace-brief: 超长内容截到 maxChars 内', () => {
   ].join('\n')
   const dir = makeWorkspace({ handoff })
   try {
-    const text = renderWorkspaceBrief(dir, { maxChars: 80 })
-    assert.ok(text.length <= 80, `实际 ${text.length} 字符`)
-    assert.ok(text.endsWith('…'))
-    assert.equal(text, renderWorkspaceBrief(dir, { maxChars: 80 }))
+    const text = renderWorkspaceBrief(dir)
+    assert.ok(text.length > 400, `应保留全文，实际 ${text.length} 字符`)
+    assert.ok(text.includes('很长'.repeat(200)), '「现在」长句不能被剪短')
+    assert.match(text, /下一步：下一步/)
+    assert.equal(text, renderWorkspaceBrief(dir, { maxChars: 80 }), '旧配置里的 maxChars 不得再截字')
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }
@@ -137,14 +138,14 @@ test('workspace-brief: 缓存缺失或测试失败时带提醒摘要', () => {
   }
 })
 
-test('workspace-brief: 配置规范化守住模式、长度与序号', () => {
+test('workspace-brief: 配置规范化守住模式与序号，旧 maxChars 不再生效', () => {
   assert.equal(DEFAULT_WORKSPACE_BRIEF.mode, 'dry-run')
   assert.equal(normalizeWorkspaceBrief(undefined).mode, 'dry-run')
   assert.equal(normalizeWorkspaceBrief({ mode: 'off' }).mode, 'off')
   assert.equal(normalizeWorkspaceBrief({ mode: 'on' }).mode, 'on')
   assert.equal(normalizeWorkspaceBrief({ mode: '乱写' }).mode, 'dry-run')
-  assert.equal(normalizeWorkspaceBrief({ maxChars: 0 }).maxChars, DEFAULT_WORKSPACE_BRIEF.maxChars)
-  assert.equal(normalizeWorkspaceBrief({ maxChars: 123.5 }).maxChars, 123)
+  assert.equal('maxChars' in DEFAULT_WORKSPACE_BRIEF, false)
+  assert.equal('maxChars' in normalizeWorkspaceBrief({ maxChars: 80 }), false)
   assert.equal(normalizeWorkspaceBrief({ order: 'x' }).order, DEFAULT_WORKSPACE_BRIEF.order)
   assert.equal(normalizeWorkspaceBrief({ logPath: '  x.jsonl  ' }).logPath, 'x.jsonl')
 })

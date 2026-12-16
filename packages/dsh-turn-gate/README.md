@@ -119,18 +119,19 @@
 | `ledger` | boolean | `true` | 读到项目维护日志就每轮把「目标 / 规矩 / 最近几条」注入收件箱。关掉就完全不读不注入。 |
 | `ledgerFile` | string | `ledger.json` | 维护日志的文件名。从会话目录一路往上找，最近的一层优先（子项目可以有自己的一份）。**这个文件不会自动创建 —— 要先把 `ledger.json` 写在项目根目录，本会话才会读到。** |
 | `debugPath` | string | `C:\Users\user\.dsh\turn-gate-debug.log` | 自诊断日志（纯文本，超过 256 KB 就不再追加）。**宿主日志在 GUI 里翻不到，出问题就看这个文件。** 留空 = 只走 `ctx.logger`。 |
-| `workspaceBrief` | object | `{ mode: 'dry-run', maxChars: 600, order: 900, logPath: '' }` | 飞鱼港工作区简报（1.13.0 起）。`mode`：`dry-run` 只生成并把「本来会注入的文字」写进 JSONL、不返回给模型；`on` 才真交给 `systemPrompt.context`；`off` 不注册。`logPath` 留空默认 `~/.dsh/workspace-brief.jsonl`。 |
+| `workspaceBrief` | object | `{ mode: 'dry-run', order: 900, logPath: '' }` | 飞鱼港工作区简报（1.13.0 起）。`mode`：`dry-run` 只生成并把「本来会注入的文字」写进 JSONL、不返回给模型；`on` 才真交给 `systemPrompt.context`；`off` 不注册。`logPath` 留空默认 `~/.dsh/workspace-brief.jsonl`。1.13.1 起不再有 `maxChars`，旧配置里的该键会被忽略。 |
 
 所有键都在 `lib/judge.js` 的 `DEFAULT_CONFIG` 里有默认值，`normalizeConfig()` 会把空串、空数组、非布尔一律退回默认。`cordis.patch.yml` 里现配的是 `enabled: true` / `dryRun: true` / `recordEvidence: true` / `workspaceBrief.mode: 'dry-run'`。
 
-## 飞鱼港工作区简报（1.13.0 起，默认干跑）
+## 飞鱼港工作区简报（1.13.0 起，默认干跑；1.13.1 起完整保留不截断）
 
 只对根目录有 `workspace.json` 的飞鱼港工作区生效，通过宿主的 `systemPrompt.context` 挂一个
 低优先级动态段（`name: 'workspace-brief'`，默认 `order: 900`）。它不是门禁的一部分：
 不打回、不改 verdict、不拦写入；注册/读文件/写日志任何一步失败都返回空串，不影响会话。
 
 - 内容只从 `交接.md`（或 `workspace.json` 的 `paths.handoff`）取「现在做到哪」「下次先干」两节；
-  自动生成块、常用命令、已完成行都不进简报；缓存缺失或最近测试失败会带一句提醒。限长 `maxChars`，
+  自动生成块、常用命令、已完成行都不进简报；缓存缺失或最近测试失败会带一句提醒。
+  不设字数上限，也不按任何字数硬截断：内容多长就完整记下（不会偷偷把「下一步」剪掉）；
   同一份文件生成同一段文字。
 - **默认 `mode: 'dry-run'`**：照样生成、照样记日志，但 provider 返回空串 —— 一个字都不进上下文。
   每条 `kind: 'brief'` 的 JSONL 记录含 `chars`、`sha256`（前 16 位，用来复查文字是否稳定）、
@@ -272,7 +273,7 @@ dsh-turn-gate/
 │   ├── doc-placement-hook.js       接线层：把改过的 md 读进来交给判定，拼成打回话
 │   ├── doc-length.js               新会话开张报两份必备文件的字符数
 │   ├── duty-check.js               收工对版本号三处（提醒，不打回）
-│   └── workspace-brief.js          飞鱼港工作区简报：读交接/缓存、限长、干跑 JSONL
+│   └── workspace-brief.js          飞鱼港工作区简报：读交接/缓存、完整保留、干跑 JSONL
 ├── tests/
 │   ├── judge.test.mjs               词表边界 + 假 ctx 跑通整条链路
 │   ├── evidence.test.mjs            证据记录：挑文件、分档、去重、真写盘
@@ -288,7 +289,7 @@ dsh-turn-gate/
 │   ├── doc-placement-hook.test.mjs  接线层：读文件、拼打回话、整轮一票
 │   ├── doc-length.test.mjs          文档长度提醒的阈值与渲染
 │   ├── duty-check.test.mjs          版本号对账：词边界、CHANGELOG 不认小节、坏账本不抛
-│   └── workspace-brief.test.mjs     工作区简报：内容、截断、提醒、干跑/开启/关闭与 usage 日志
+│   └── workspace-brief.test.mjs     工作区简报：内容、完整保留、提醒、干跑/开启/关闭与 usage 日志
 ├── cordis.patch.yml
 ├── README.md
 ├── CHANGELOG.md

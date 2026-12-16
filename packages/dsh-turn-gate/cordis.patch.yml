@@ -23,6 +23,6 @@
         # 1.13.0 起：飞鱼港工作区简报（DSH 第三步）。
         # dry-run = 只在 ~/.dsh/workspace-brief.jsonl 记「本来会注入什么」，不进上下文；
         # on = 真注入；off = 不注册。失败一律返回空串，不影响门禁与会话。
+        # 1.13.1 起取消 maxChars 硬截断：内容多长都完整记下，不剪掉后半段。
         workspaceBrief:
           mode: 'dry-run'
-          maxChars: 600

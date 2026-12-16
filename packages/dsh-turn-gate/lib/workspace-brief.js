@@ -4,14 +4,13 @@
  * 这里只做纯文件读取与文本生成，不碰 cordis。宿主胶水在 `index.js`：
  * 干跑时照样生成、照样写 JSONL，但返回空串，一个字都不进上下文；
  * 只有显式 `mode: 'on'` 才把文字交给 systemPrompt.context。
+ * 内容不按字数硬截断；太长是交接内容的问题，不该偷偷把后半段（往往是下一步）剪掉。
  *
  * 失败一律返回空串（fail-open）：简报是帮忙的，不能因为它挡住会话。
  */
 import { createHash } from 'node:crypto'
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs'
 import { dirname, isAbsolute, join, resolve } from 'node:path'
-import { DEFAULT_WORKSPACE_BRIEF } from './judge-config.js'
-
 export { DEFAULT_WORKSPACE_BRIEF, normalizeWorkspaceBrief } from './judge-config.js'
 
 function readText(path) {
@@ -118,17 +117,11 @@ function cleanNext(lines) {
 /**
  * 生成一段确定性的工作区简报；不是飞鱼港工作区、文件缺失或损坏时返回空串。
  * @param {string} root - 会话工作目录。
- * @param {{ maxChars?: number }} [options]
  * @returns {string}
  */
-export function renderWorkspaceBrief(root, options = {}) {
+export function renderWorkspaceBrief(root) {
   try {
     if (typeof root !== 'string' || root.length === 0) return ''
-    const maxChars = typeof options.maxChars === 'number'
-      && Number.isFinite(options.maxChars)
-      && options.maxChars > 0
-      ? Math.max(1, Math.trunc(options.maxChars))
-      : DEFAULT_WORKSPACE_BRIEF.maxChars
     const workspacePath = join(root, 'workspace.json')
     if (!existsSync(workspacePath)) return ''
     const workspace = readJson(workspacePath)
@@ -166,9 +159,7 @@ export function renderWorkspaceBrief(root, options = {}) {
     if (now.length > 0) output.push(`现在：${now.join('；')}`)
     if (next.length > 0) output.push(`下一步：${next.join('；')}`)
     if (warnings.length > 0) output.push(`提醒：${warnings.join('；')}`)
-    const text = output.join('\n')
-    if (text.length <= maxChars) return text
-    return `${text.slice(0, Math.max(0, maxChars - 1))}…`
+    return output.join('\n')
   } catch {
     return ''
   }
